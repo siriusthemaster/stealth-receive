@@ -1,0 +1,25 @@
+{
+  "description": "ERC-8441 schemeId 3 payment made from a cached meta-address after the recipient cleared its schemeId 3 ERC-6538 entry. Ordinary schemeId 3 derivation: the clear does not change what the scanner must find.",
+  "given": {
+    "master": "0x4242424242424242424242424242424242424242424242424242424242424242",
+    "keygen_index": 0,
+    "esk": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "m": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "amount_wei": "100000000000000000",
+    "registry_after_retirement": {
+      "schemeId_3": "0x (empty, cleared)"
+    }
+  },
+  "expect": {
+    "meta_address_sha256": "0xf8f1ba2f9ea5fc4d2fb2271fe521ee95e9069036a6f46ada80983a58ae218051",
+    "tracking_key": "0x97777180846dda5b302913a4cf44930c7124bcc7398a000e0803dfc4c4fd660c43ae211d328b237e77a9895fc79ba59daf37801e2c3b51d2e2913fd04c3f0c71edcbfb795534e96c63d04068000b76fda660c9c003bb592794487f1690457064",
+    "stealth_address": "0x5889ECdd30DA7b74FE49F291c3f1B46e33e8A2e2",
+    "view_tag": 45,
+    "ephemeral_pub_key_sha256": "0x4b0bc6d1000a714116d47cfd7452fc987022962b65d738d8b79891950a3bf6a0",
+    "ephemeral_pub_key_length": 1121,
+    "metadata": "0x2deeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee000000000000000000000000000000000000000000000000016345785d8a0000",
+    "announce_calldata_sha256": "0x88b322446418334d93619c39fd8e62433c3fea838f0c8f552c55ccfd4e22e95c",
+    "scanner_finds": true,
+    "stealth_sk": "0x7b99ab0a02a6c05468f57927a7eb74e4758d57513ef7ee322c0260b3edf282f1"
+  }
+}

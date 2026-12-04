@@ -70,13 +70,111 @@ No ephemeral server is required. Any public RPC that serves `eth_getLogs` is eno
 
 Scheme: ERC-5564 scheme 1 (secp256k1, compressed 33-byte keys, view tag = first byte of `keccak256(compressed ECDH secret)`).
 
+## ERC-8441 scheme 3: post-quantum stealth addresses (new in 0.2.0)
+
+Scheme 3 combines ML-KEM-768 and secp256k1, so an observer who records announcements today cannot link them to a receiver later. It is ERC-8441, announced under ERC-5564 `schemeId` 3. The code is the [erc8441-ts](https://github.com/siriusthemaster/erc8441-ts) reference and passes its official vectors (section 1, section 2, the Rust payment vector, ACVP ML-KEM-768, the retired-suite vector).
+
+It lives in its own entry point, so the scheme-1 import above stays small and unchanged:
+
+```ts
+import {
+  generatePqKeys, preparePqPayment, pqAnnouncementLogFilter, scanPqLogs, KEY_DERIVATION_MESSAGE,
+} from "@ephmoney/stealth-receive/pq";
+```
+
+The `/pq` entry needs Node 20.19 or newer (it depends on `@noble/post-quantum`). The main entry still runs on Node 18.
+
+### Receiver: keys from a seed or a wallet signature
+
+```ts
+// 1) from a wallet signature (deterministic wallets only, RFC 6979), or
+const signature = await wallet.signMessage(KEY_DERIVATION_MESSAGE);
+const keys = generatePqKeys({ signature });
+// 2) from a 32-byte master you store:   generatePqKeys({ master, index: 0 })
+// 3) or fresh randomness:               generatePqKeys()   // also returns `seed`
+
+keys.metaAddress;  // 0x + 2500 hex, 1250 bytes, public
+keys.commitment;   // keccak256(metaAddress), what commitKeys stores
+keys.trackingKey;  // 96 bytes, secret, may go to a scanning service
+keys.masterKey;    // spending key, secret
+```
+
+### Sender: pay a scheme 3 meta-address
+
+```ts
+const pay = preparePqPayment({ metaAddress, amountWei: 10n ** 16n });
+await wallet.sendTransaction(pay.sendTx);       // ETH to pay.stealthAddress
+await wallet.sendTransaction(pay.announceTx);   // Announcer, schemeId 3, 1121-byte ephemeralPubKey
+```
+
+### Receiver: scan
+
+```ts
+const logs = await provider.request({
+  method: "eth_getLogs",
+  params: [pqAnnouncementLogFilter({ fromBlock: 24_000_000 })],
+});
+const payments = scanPqLogs(logs, { trackingKey, metaAddress, masterKey });
+// payments[i].stealthAddress, .amountWei, .stealthPrivateKey (only with masterKey)
+```
+
+The view tag is checked first, then ML-KEM decapsulation, then the derived address. Anything else is skipped as ERC-8441 section 2.7 says. For several batches build the scanner once with `createPqScanner(keys)` and pass it instead of `keys`.
+
+The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
+
+## Registry commitment: register in about 159k gas, not 4.56M (new in 0.2.0)
+
+Under Glamsterdam (EIP-8037) a first-time `registerKeys(3, meta)` of the 1250-byte meta-address costs 4,563,569 gas, almost all of it 41 new storage slots. ERC-8441 section 4 lets a recipient store `keccak256(meta)` in one slot instead:
+
+| Call | Gas (measured) | What is stored |
+|---|---:|---|
+| `commitKeys(3, meta)` | 159,647 (live Sepolia: 159,719) | the hash, and the bytes in the event log |
+| `commitHash(3, hash)` | 128,581 | only the hash, bytes published elsewhere |
+| `registerKeys(commitmentSchemeId, hash)` on the ERC-6538 registry | 239,735 | the hash, no new contract (section 4.3) |
+| `registerKeys(3, meta)`, for comparison | 4,563,569 | the full bytes |
+
+Methods and a mainnet run: [ethresear.ch/t/26337](https://ethresear.ch/t/26337). The contract is a sketch and not audited. A verified instance is on Sepolia at `0x0201A0e95407A48c76825Ec0DB7626037553F954` (exported as `COMMITMENTS_SEPOLIA`); there is no mainnet deployment yet, so pass your own `registry`.
+
+### Recipient
+
+```ts
+import { buildCommitKeysTx, buildCommitHashTx } from "@ephmoney/stealth-receive";
+
+await wallet.sendTransaction(buildCommitKeysTx({ registry, meta: keys.metaAddress })); // bytes in the log
+// or hash only, and publish the bytes elsewhere (ENS, IPFS, your site, a payment request):
+await wallet.sendTransaction(buildCommitHashTx({ registry, meta: keys.metaAddress }));
+```
+
+Low-level: `encodeCommitKeys`, `encodeCommitHash`, `encodeCommitmentOf`, `encodeRegisterCommitment` (refuses `schemeId` 3, section 4.3), `commitmentOfBytes`.
+
+### Sender: take the bytes from anywhere, trust none of them
+
+```ts
+import { httpRpc } from "@ephmoney/stealth-receive";
+import { resolveCommittedMetaAddress, preparePqPayment } from "@ephmoney/stealth-receive/pq";
+
+const rpc = httpRpc("https://ethereum-sepolia-rpc.publicnode.com");
+const resolved = await resolveCommittedMetaAddress(rpc, { registry, registrant, fromBlock: 12_270_000 });
+// null: nothing committed. Throws: committed, but no log carries the bytes (commitHash, or expired).
+// For a commitHash registrant pass the bytes from another source: { ..., bytes }
+const pay = preparePqPayment({ metaAddress: resolved.metaAddress, amountWei: 10n ** 16n });
+```
+
+`resolveCommittedMetaAddress` reads `commitmentOf(registrant, 3)`, takes the bytes from `bytes` or the `StealthMetaAddressCommitted` log, and accepts them only if `keccak256(bytes)` equals the commitment and they pass the section 2.2 checks (length 1250, both points compressed on secp256k1, `ek` passes FIPS 203). The pieces are exported too: `readCommitment`, `fetchCommittedBytes`, `parseCommittedLog`, `committedLogFilter`, `verifyCommitment`, `assertCommitmentMatches` and, from `/pq`, `verifyCommittedMetaAddress`.
+
+Notes:
+
+* Public RPCs often cap `eth_getLogs` ranges (some at 50 blocks). Pass `fromBlock` near the commitment, or `chunk` to walk backwards from the head.
+* Logs are not permanent under EIP-4444. A recipient who published the bytes only in a log may have to publish them again; the bytes stay valid while their hash matches.
+* `masterKeyFromSignature` and `KEY_DERIVATION_MESSAGE` are an SDK convention, not part of ERC-8441. The signature is a secret: anyone who has it can derive the keys.
+
 ## Develop locally
 
 ```bash
 cd /workspace/ephemeral-stealth-sdk
 npm install
 npm run typecheck
-npm test
+npm test            # includes a read-only roundtrip against Sepolia, SKIP_LIVE=1 to skip
 npm run build
 ```
 

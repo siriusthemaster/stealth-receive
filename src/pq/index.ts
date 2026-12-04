@@ -1,0 +1,50 @@
+// Vendored from erc8441-ts (MIT, SiriusTheMaster), adapted to @noble/curves 1.x and @noble/hashes 1.x. Byte-level API.
+// Hex-string wallet layer: ./sdk.ts. Registry commitment: ../commitments.ts.
+export { SCHEME_ID } from './constants.js';
+export { hybridCombine } from './combiner.js';
+export type { CombinerInput } from './combiner.js';
+export { StealthError } from './errors.js';
+export type { StealthErrorCode } from './errors.js';
+export { generateKeys, generateRandomKeys } from './keys.js';
+export type { KeyGenOutput } from './keys.js';
+export { isValidEncapsulationKey, ML_KEM_1024, ML_KEM_768 } from './kem.js';
+export type { Kem } from './kem.js';
+export { defineSuite, registeredSuites, registerSuite, SCHEME_3, suiteFor } from './suite.js';
+export type { HybridSuite, SuiteDefinition } from './suite.js';
+export { decodeMetaAddress, encodeMetaAddress, metaAddressToUri, parseMetaAddressUri } from './meta.js';
+export type { MetaAddress } from './meta.js';
+export { offsetFromBase, offsetFromSecret, viewTag } from './offset.js';
+export { generateStealthAddress } from './sender.js';
+export type { GeneratedStealthAddress, TestRandomness } from './sender.js';
+export { deriveStealthAddress, deriveStealthKey } from './stealth.js';
+export { checkStealthAddress, computeStealthKey, spendKey, stealthKeyFor } from './methods.js';
+export { bindScanner, createScanner, scanAnnouncement, scanAnnouncements } from './scanner.js';
+export type { AnnouncementFields, Match, Scanner } from './scanner.js';
+export { createScannerSet, scanLog, selectSuite } from './selection.js';
+export type { LogMatch, RegistryEntries, ScannerSet, SuiteChoice } from './selection.js';
+export {
+  ANNOUNCEMENT_TOPIC,
+  decodeAnnouncementLog,
+  decodeStealthMetaAddressResult,
+  encodeAnnounce,
+  encodeRegisterKeys,
+  encodeStealthMetaAddressOf,
+  erc20TransferMetadata,
+  nativeTransferMetadata,
+} from './contracts.js';
+export type { AnnouncementCall, AnnouncementLog } from './contracts.js';
+export { ANNOUNCER, REGISTRY } from './constants.js';
+export { deriveKeygenSeed, deriveKeys, SCHEME_NAME } from './derive.js';
+export {
+  KEY_DERIVATION_MESSAGE,
+  createPqScanner,
+  generatePqKeys,
+  masterKeyFromSignature,
+  pqAnnouncementLogFilter,
+  preparePqPayment,
+  resolveCommittedMetaAddress,
+  scanPqLogs,
+  verifyCommittedMetaAddress,
+} from './sdk.js';
+export type { PqKeys, PqLog, PqPayment, PqScanKeys, PreparedPqPayment, ResolvedMetaAddress } from './sdk.js';
+export * from '../commitments.js';
