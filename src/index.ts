@@ -81,3 +81,16 @@ export {
   type FetchedCommitment,
   type Rpc,
 } from "./commitments.js";
+export {
+  PAY_LINK_CHAINS,
+  PAY_LINK_HOST,
+  PAY_LINK_MAX_ETH,
+  PAY_LINK_NOTE_MAX,
+  buildPayLink,
+  parsePayLink,
+  parsePayLinkAmount,
+  payLinkChain,
+  type BuildPayLinkOptions,
+  type ParsedPayLink,
+  type PayLinkChain,
+} from "./paylink.js";

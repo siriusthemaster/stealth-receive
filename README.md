@@ -67,8 +67,30 @@ No ephemeral server is required. Any public RPC that serves `eth_getLogs` is eno
 | `deriveStealthAddress`, `preparePayment` | Sender, to derive the one-time address and build announce + send txs |
 | `scanAnnouncement`, `scanAnnouncements`, `parseAnnouncementLog` | Recipient, to find and open payments from Announcer logs |
 | `ANNOUNCER`, `REGISTRY`, `ANNOUNCEMENT_TOPIC` | Both, talking to the canonical contracts |
+| `buildPayLink`, `parsePayLink`, `payLinkChain` | Recipient makes an eph.money pay link; a wallet or agent reads one and pays it |
 
 Scheme: ERC-5564 scheme 1 (secp256k1, compressed 33-byte keys, view tag = first byte of `keccak256(compressed ECDH secret)`).
+
+## Pay links (unreleased)
+
+The same pay links as eph.money/r. Everything is in the URL fragment, so the meta-address, amount and note never reach a server log.
+
+```ts
+import { buildPayLink, parsePayLink, preparePayment } from "@ephmoney/stealth-receive";
+
+// Recipient: share this link
+const link = buildPayLink(keys.metaAddress, { amount: "0.05", note: "invoice 12", chain: "base" });
+// https://eph.money/r#m=st%3Aeth%3A0x...&a=0.05&n=invoice+12&c=base
+
+// Wallet or agent: read it and pay a fresh one-time address
+const p = parsePayLink(link); // { metaAddress, amount, amountWei, note, chain: { key, id, hex, name } }
+if (p.metaAddress && p.amountWei) {
+  const { announceTx, sendTx } = preparePayment({ metaAddress: p.metaAddress, amountWei: p.amountWei });
+  // switch the wallet to p.chain.id, then send both txs
+}
+```
+
+Rules match the live page: chains `eth` (default), `base`, `arb`, `rh` (aliases and chain ids accepted, unknown means Ethereum), amount above 0 and at most 1 ETH with up to 18 decimals, note cut to 80 characters. `buildPayLink` throws on a bad meta-address or amount; `parsePayLink` never throws and returns `metaAddress: null` or `amount: null` for values the page would ignore. The test vectors in `test/fixtures/paylink-live-r.jsonl` come from the live /r bundle.
 
 ## ERC-8441 scheme 3: post-quantum stealth addresses (new in 0.2.0)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Added
+
+* Pay links, byte-compatible with eph.money/r: `buildPayLink`, `parsePayLink`, `parsePayLinkAmount`, `payLinkChain`, `PAY_LINK_CHAINS`, `PAY_LINK_HOST`, `PAY_LINK_MAX_ETH`, `PAY_LINK_NOTE_MAX`. Main entry, Node 18 compatible, no new dependency. Tests check them against vectors from the live /r bundle.
+
 ## 0.2.0
 
 Additive release. Every 0.1.0 export is unchanged.
