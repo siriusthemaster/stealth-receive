@@ -92,6 +92,33 @@ if (p.metaAddress && p.amountWei) {
 
 Rules match the live page: chains `eth` (default), `base`, `arb`, `rh` (aliases and chain ids accepted, unknown means Ethereum), amount above 0 and at most 1 ETH with up to 18 decimals, note cut to 80 characters. `buildPayLink` throws on a bad meta-address or amount; `parsePayLink` never throws and returns `metaAddress: null` or `amount: null` for values the page would ignore. The test vectors in `test/fixtures/paylink-live-r.jsonl` come from the live /r bundle.
 
+### Pay links: scan the right chain (unreleased)
+
+A pay link names its chain (`c=base`, `c=arb`, `c=rh`, default Ethereum). `PAY_LINK_SCAN` holds the scan settings the live eph.money/r-scan page uses for each of them, so a wallet can look for the payment where it was sent, with the scan functions above:
+
+```ts
+import { httpRpc, parsePayLink, payLinkScanStart, payLinkScanPages, scanAnnouncements, PAY_LINK_SCAN } from "@ephmoney/stealth-receive";
+
+const p = parsePayLink(link);
+const cfg = PAY_LINK_SCAN[p.chain.key]; // { id, announcer, schemeId, topics, rpc, logRange, blocksPerDay, scanFromBlock, defaultDays, announcerDeployBlock }
+const rpc = httpRpc(cfg.rpc) as (a: { method: string; params?: unknown[] }) => Promise<any>; // or your own RPC
+const head = Number(await rpc({ method: "eth_blockNumber" }));
+const logs = [];
+for (const filter of payLinkScanPages(p, { fromBlock: payLinkScanStart(p, head), toBlock: head })) {
+  logs.push(...(await rpc({ method: "eth_getLogs", params: [filter] }))); // { address, topics: [Announcement, scheme 1], fromBlock, toBlock }
+}
+const mine = scanAnnouncements(logs, keys);
+```
+
+| chain | id | eth_getLogs span | default window | Announcer created in block |
+|---|---|---|---|---|
+| `eth` | 1 | 10,000 | 7 days | 20,042,207 |
+| `base` | 8453 | 50,000 | 14 days | 15,502,414 |
+| `arb` | 42161 | 1,000,000 | 14 days | 219,468,264 |
+| `rh` | 4663 | 10,000,000 | from block 16,159,000 | not checked |
+
+`payLinkScanStart(chain, latestBlock, days?)` uses the /r-scan rule (`days` back from the head, default per chain, never before the fixed Robinhood start) and also never starts before the Announcer was created. `payLinkScanFilter` is the `announcementLogFilter` format with the scheme 1 topic added, the same object /r-scan sends. `payLinkScanPages` cuts a range into pages of at most `logRange` blocks, 40 per call by default; resume from the last `toBlock + 1`. The table and the start-block vectors in `test/fixtures/paylink-scan-live-r-scan.json` come from the live /r-scan bundle. The Robinhood creation block is left unset: no public archive state or explorer API could confirm it, but no Announcement log exists before block 16,158,847.
+
 ## ERC-8441 scheme 3: post-quantum stealth addresses (new in 0.2.0)
 
 Scheme 3 combines ML-KEM-768 and secp256k1, so an observer who records announcements today cannot link them to a receiver later. It is ERC-8441, announced under ERC-5564 `schemeId` 3. The code is the [erc8441-ts](https://github.com/siriusthemaster/erc8441-ts) reference and passes its official vectors (section 1, section 2, the Rust payment vector, ACVP ML-KEM-768, the retired-suite vector).

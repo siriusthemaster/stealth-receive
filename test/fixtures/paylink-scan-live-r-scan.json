@@ -1,0 +1,638 @@
+{
+ "source": "https://eph.money/r-scan.js",
+ "fetched": "2026-12-06 (Europe/Bratislava)",
+ "sha256": "084f5420616dec2f15ae1a7f8df9fbc9d6ee3e707d948f1f4fedb5c20ae762af",
+ "announcer": "0x55649E01B5Df198D18D95b5cc5051630cfD45564",
+ "announcementTopic": "0x5f0eab8057630ba7676c49b4f21a0231414e79474595be8e4c432fbf6bf0f4e7",
+ "schemeTopic": "0x0000000000000000000000000000000000000000000000000000000000000001",
+ "maxPages": 40,
+ "getLogsCall": "eth_getLogs\",[{address:Ln,topics:[Te,Rn],fromBlock:`0x${a.toString(16)}`,toBlock:`0x${g.toString(16)}`}]",
+ "chains": {
+  "rh": {
+   "key": "rh",
+   "id": 4663,
+   "hex": "0x1237",
+   "name": "Robinhood Chain",
+   "explorer": "https://robinhoodchain.blockscout.com",
+   "rpc": "https://rpc.mainnet.chain.robinhood.com",
+   "logRange": 10000000,
+   "blocksPerDay": 345600,
+   "fromBlock": 16159000,
+   "defaultDays": 0
+  },
+  "arb": {
+   "key": "arb",
+   "id": 42161,
+   "hex": "0xa4b1",
+   "name": "Arbitrum One",
+   "explorer": "https://arbiscan.io",
+   "rpc": "https://arb1.arbitrum.io/rpc",
+   "logRange": 1000000,
+   "blocksPerDay": 345600,
+   "fromBlock": null,
+   "defaultDays": 14
+  },
+  "base": {
+   "key": "base",
+   "id": 8453,
+   "hex": "0x2105",
+   "name": "Base",
+   "explorer": "https://basescan.org",
+   "rpc": "https://base-rpc.publicnode.com",
+   "logRange": 50000,
+   "blocksPerDay": 43200,
+   "fromBlock": null,
+   "defaultDays": 14
+  },
+  "eth": {
+   "key": "eth",
+   "id": 1,
+   "hex": "0x1",
+   "name": "Ethereum",
+   "explorer": "https://etherscan.io",
+   "rpc": "https://ethereum-rpc.publicnode.com",
+   "logRange": 10000,
+   "blocksPerDay": 7200,
+   "fromBlock": null,
+   "defaultDays": 7
+  }
+ },
+ "starts": [
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": null,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": null,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": null,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 0,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 0,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 0,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 1,
+   "from": 131007123
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 1,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 1,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 7,
+   "from": 128933523
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 7,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 7,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 14,
+   "from": 126514323
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 14,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 14,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 30,
+   "from": 120984723
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 30,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 30,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 365,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 365,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 365,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 131352723,
+   "days": 100000,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 5000,
+   "days": 100000,
+   "from": 16159000
+  },
+  {
+   "chain": "rh",
+   "head": 16200000,
+   "days": 100000,
+   "from": 16159000
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": null,
+   "from": 405161600
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": null,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": null,
+   "from": 11361600
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 1,
+   "from": 409654400
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 1,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 1,
+   "from": 15854400
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 7,
+   "from": 407580800
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 7,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 7,
+   "from": 13780800
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 14,
+   "from": 405161600
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 14,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 14,
+   "from": 11361600
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 30,
+   "from": 399632000
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 30,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 30,
+   "from": 5832000
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 365,
+   "from": 283856000
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 365,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 365,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 410000000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 5000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "arb",
+   "head": 16200000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": null,
+   "from": 38395200
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": null,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": null,
+   "from": 15595200
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 1,
+   "from": 38956800
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 1,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 1,
+   "from": 16156800
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 7,
+   "from": 38697600
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 7,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 7,
+   "from": 15897600
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 14,
+   "from": 38395200
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 14,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 14,
+   "from": 15595200
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 30,
+   "from": 37704000
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 30,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 30,
+   "from": 14904000
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 365,
+   "from": 23232000
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 365,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 365,
+   "from": 432000
+  },
+  {
+   "chain": "base",
+   "head": 39000000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 5000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "base",
+   "head": 16200000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": null,
+   "from": 23899600
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": null,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": null,
+   "from": 16149600
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 0,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 1,
+   "from": 23942800
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 1,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 1,
+   "from": 16192800
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 7,
+   "from": 23899600
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 7,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 7,
+   "from": 16149600
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 14,
+   "from": 23849200
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 14,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 14,
+   "from": 16099200
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 30,
+   "from": 23734000
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 30,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 30,
+   "from": 15984000
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 365,
+   "from": 21322000
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 365,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 365,
+   "from": 13572000
+  },
+  {
+   "chain": "eth",
+   "head": 23950000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 5000,
+   "days": 100000,
+   "from": 0
+  },
+  {
+   "chain": "eth",
+   "head": 16200000,
+   "days": 100000,
+   "from": 0
+  }
+ ]
+}
