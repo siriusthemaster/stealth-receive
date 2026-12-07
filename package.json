@@ -1,6 +1,6 @@
 {
   "name": "@ephmoney/stealth-receive",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-backend ERC-5564 / ERC-6538 stealth receiving for wallets and agents, plus ERC-8441 scheme 3 (hybrid ML-KEM-768 + secp256k1) and the ERC-8441 registry commitment (commitKeys, about 159k gas instead of 4.56M).",
   "type": "module",
   "main": "./dist/index.js",

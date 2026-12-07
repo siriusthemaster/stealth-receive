@@ -30,6 +30,12 @@ export type PayLinkScanState = {
   lastBlock: number | null;
   /** Announcements that belong to these keys (public fields only); payments are re-derived from them. */
   found: ParsedAnnouncement[];
+  /**
+   * eth_getLogs span (blocks per page) this RPC accepted, learned after it rejected a larger one with
+   * "block range too large" or "too many results". Absent means the chain's logRange. Optional, so
+   * cursors from earlier versions stay valid.
+   */
+  pageSize?: number;
 };
 
 export type ScanPayLinkProgress = { from: number; to: number; head: number; checked: number; found: number };
@@ -73,6 +79,8 @@ export type ScanPayLinkResult = {
   pages: number;
   /** Rate-limit retries used in this run. */
   retried: number;
+  /** Times the page was halved in this run after a "block range too large" / "too many results" error. */
+  shrunk: number;
   /** True when the range is read up to head. */
   done: boolean;
   stoppedBy: "done" | "maxPages" | "rateLimit" | "aborted";
@@ -97,6 +105,17 @@ export function isRateLimitError(e: unknown): boolean {
   if (o.code === 429 || o.status === 429 || o.code === -32005) return true;
   const m = String(typeof o.message === "string" ? o.message : e);
   return /\b429\b|rate.?limit|too many requests|limit exceeded/iu.test(m);
+}
+
+/**
+ * True when a public RPC refuses eth_getLogs because the block range or the result set is too big:
+ * "block range too large", "too many results", "query returned more than 10000 results",
+ * "exceed maximum block range", "Log response size exceeded" and similar. Checked before rate limits.
+ */
+export function isRangeTooLargeError(e: unknown): boolean {
+  const o = (e ?? {}) as { message?: unknown; data?: unknown };
+  const m = String(typeof o.message === "string" ? o.message : e) + " " + (typeof o.data === "string" ? o.data : "");
+  return /block range|range (is )?too (large|big|wide)|range limit|too many (results|logs)|more than \d+ (results|logs)|exceeds? (the )?max(imum)? (block )?range|response size|result(s)? (set )?(is )?too large|limit of \d+ (results|logs)/iu.test(m);
 }
 
 /** Public fingerprint of the receiving keys, used to bind a cursor to them. */
@@ -159,6 +178,9 @@ export async function scanPayLink(
     if (cursor.v !== 1 || !Array.isArray(cursor.found)) throw new Error("unknown cursor format");
     if (cursor.chain !== cfg.key) throw new Error(`cursor is for chain ${cursor.chain}, not ${cfg.key}`);
     if (cursor.recipient !== recipient) throw new Error("cursor belongs to other keys");
+    if (cursor.pageSize !== undefined && (!Number.isSafeInteger(cursor.pageSize) || cursor.pageSize < 1)) {
+      throw new Error("cursor pageSize must be an integer >= 1");
+    }
   }
   const maxPages = opts.maxPages ?? PAY_LINK_SCAN_MAX_PAGES;
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new Error("maxPages must be an integer >= 1");
@@ -172,14 +194,18 @@ export async function scanPayLink(
     ? { ...cursor, found: cursor.found.map((a) => ({ ...a })) }
     : null;
   let retried = 0;
+  let shrunk = 0;
   let rateLimitMsg: string | undefined;
 
-  // One RPC call with backoff. Returns { ok: false } when the rate limit outlasts the retries.
-  const call = async (method: string, params: unknown[]): Promise<{ ok: true; v: unknown } | { ok: false }> => {
+  // One RPC call with backoff. Returns { ok: false } when the rate limit outlasts the retries, and
+  // { ok: false, range } when eth_getLogs was refused for a too large range or result set.
+  type CallResult = { ok: true; v: unknown } | { ok: false; range?: string };
+  const call = async (method: string, params: unknown[]): Promise<CallResult> => {
     for (let attempt = 0; ; attempt++) {
       try {
         return { ok: true, v: await rpcCall(r, method, params) };
       } catch (e) {
+        if (method === "eth_getLogs" && isRangeTooLargeError(e)) return { ok: false, range: String((e as Error)?.message ?? e) };
         if (!isRateLimitError(e)) throw new PayLinkScanError(`RPC ${method} failed: ${(e as Error)?.message ?? e}`, state, e);
         rateLimitMsg = String((e as Error)?.message ?? e);
         if (attempt >= retries || opts.signal?.aborted) return { ok: false };
@@ -193,7 +219,7 @@ export async function scanPayLink(
     const s = state!;
     const done = (s.lastBlock ?? s.from - 1) >= head;
     const res: ScanPayLinkResult = {
-      chain: cfg, state: s, payments: scanAnnouncements(s.found, keys), head, checked, pages, retried,
+      chain: cfg, state: s, payments: scanAnnouncements(s.found, keys), head, checked, pages, retried, shrunk,
       done, stoppedBy: done ? "done" : stoppedBy,
     };
     if (!done && stoppedBy === "rateLimit" && rateLimitMsg) res.error = rateLimitMsg;
@@ -214,7 +240,9 @@ export async function scanPayLink(
   const start = opts.fromBlock != null ? toBlock(opts.fromBlock, "fromBlock") : payLinkScanStart(cfg, head, opts.days);
   const restart = opts.fromBlock != null || (opts.days != null);
   if (!state || (restart && start < state.from)) {
+    const kept = state?.pageSize;
     state = { v: 1, chain: cfg.key, recipient, from: start, lastBlock: null, found: state?.found ?? [] };
+    if (kept !== undefined) state.pageSize = kept;
   }
 
   let a = state.lastBlock === null ? state.from : state.lastBlock + 1;
@@ -222,8 +250,19 @@ export async function scanPayLink(
   let checked = 0;
   while (a <= head && pages < maxPages) {
     if (opts.signal?.aborted) return finish(head, checked, pages, "aborted");
-    const g = Math.min(head, a + cfg.logRange - 1);
+    const span = Math.max(1, Math.min(cfg.logRange, state.pageSize ?? cfg.logRange));
+    const g = Math.min(head, a + span - 1);
     const res = await call("eth_getLogs", [payLinkScanFilter(cfg, { fromBlock: a, toBlock: g })]);
+    if (!res.ok && res.range !== undefined) {
+      // The RPC refused this range: halve the page, remember it in the cursor and retry the same block.
+      const tried = g - a + 1;
+      if (tried <= 1) {
+        throw new PayLinkScanError(`eth_getLogs refused even a 1 block page at ${a}: ${res.range}`, state);
+      }
+      state.pageSize = Math.max(1, Math.floor(tried / 2));
+      shrunk += 1;
+      continue;
+    }
     if (!res.ok) return finish(head, checked, pages, opts.signal?.aborted ? "aborted" : "rateLimit");
     const logs = (Array.isArray(res.v) ? res.v : []) as RpcLog[];
     checked += logs.length;

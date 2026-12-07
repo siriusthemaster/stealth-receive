@@ -6,6 +6,7 @@ import {
   ANNOUNCER,
   PAY_LINK_SCAN,
   PayLinkScanError,
+  isRangeTooLargeError,
   buildPayLink,
   generateStealthKeys,
   httpRpc,
@@ -296,5 +297,86 @@ test("isRateLimitError recognises 429, -32005 and the usual messages, not other 
   ]) assert.equal(isRateLimitError(e), true, String((e as Error).message ?? JSON.stringify(e)));
   for (const e of [new Error("execution reverted"), new Error("HTTP 500"), null, undefined, { code: -32000 }, new Error("block 4290")]) {
     assert.equal(isRateLimitError(e), false, String(e && (e as Error).message));
+  }
+});
+
+// Public RPCs that cap eth_getLogs: halve the page, retry, remember the size in the cursor.
+
+/** Mock RPC that refuses eth_getLogs spans wider than `maxSpan` with `message`. */
+function cappedRpc(head: number, logs: ChainLog[], maxSpan: number, message = "block range too large") {
+  return mockRpc(head, logs, (method, _n, params) => {
+    if (method !== "eth_getLogs") return;
+    const f = params[0] as PayLinkLogFilter;
+    const span = Number(BigInt(f.toBlock)) - Number(BigInt(f.fromBlock)) + 1;
+    if (span > maxSpan) throw Object.assign(new Error(message), { code: -32000 });
+  });
+}
+
+test("block range too large: the page is halved and retried until accepted, size kept in the cursor, no block skipped", async () => {
+  const { keys, link, head, start, logs } = baseFixture();
+  const cfg = PAY_LINK_SCAN.base;
+  const cap = Math.floor(cfg.logRange / 3);
+  const m = cappedRpc(head, logs, cap);
+  const r = await scanPayLink(link, keys, m.rpc, { toBlock: head, maxPages: 1_000_000 });
+  assert.equal(r.done, true);
+  assert.equal(r.payments.length, 2);
+  // logRange -> /2 -> /4 is the first span <= logRange / 3.
+  assert.equal(r.state.pageSize, Math.floor(Math.floor(cfg.logRange / 2) / 2));
+  assert.equal(r.shrunk, 2);
+  const accepted = m.getLogsCalls().filter((f) => Number(BigInt(f.toBlock)) - Number(BigInt(f.fromBlock)) + 1 <= cap);
+  // Accepted pages tile [start, head] with no gap and no overlap.
+  let next = start;
+  for (const f of accepted) {
+    assert.equal(Number(BigInt(f.fromBlock)), next);
+    next = Number(BigInt(f.toBlock)) + 1;
+  }
+  assert.equal(next, head + 1);
+  // The cursor is JSON-safe and the learned size survives a round trip.
+  const resumed = JSON.parse(JSON.stringify(r.state));
+  assert.equal(resumed.pageSize, r.state.pageSize);
+});
+
+test("too many results: a resumed scan starts with the remembered page size and does not shrink again", async () => {
+  const { keys, link, head, logs } = baseFixture();
+  const cfg = PAY_LINK_SCAN.base;
+  const cap = Math.floor(cfg.logRange / 2);
+  const m1 = cappedRpc(head, logs, cap, "query returned more than 10000 results");
+  const r1 = await scanPayLink(link, keys, m1.rpc, { toBlock: head, maxPages: 2 });
+  assert.equal(r1.state.pageSize, cap);
+  assert.equal(r1.shrunk, 1);
+  assert.equal(r1.done, false);
+  const m2 = cappedRpc(head, logs, cap, "too many results");
+  const r2 = await scanPayLink(link, keys, m2.rpc, { toBlock: head, maxPages: 1_000_000, cursor: JSON.parse(JSON.stringify(r1.state)) });
+  assert.equal(r2.shrunk, 0);
+  assert.equal(r2.done, true);
+  assert.equal(r2.payments.length, 2);
+  for (const f of m2.getLogsCalls()) assert.ok(Number(BigInt(f.toBlock)) - Number(BigInt(f.fromBlock)) + 1 <= cap);
+});
+
+test("range errors: a 1 block page that is still refused throws PayLinkScanError with the progress; bad cursor pageSize is rejected", async () => {
+  const { keys, link, head, logs } = baseFixture();
+  const m = cappedRpc(head, logs, 0, "exceed maximum block range: 0");
+  await assert.rejects(scanPayLink(link, keys, m.rpc, { toBlock: head }), (e: unknown) => {
+    assert.ok(e instanceof PayLinkScanError);
+    assert.match((e as Error).message, /1 block page/u);
+    assert.equal((e as PayLinkScanError).state?.pageSize, 1);
+    return true;
+  });
+  const ok = await scanPayLink(link, keys, mockRpc(head, logs).rpc, { toBlock: head, maxPages: 1 });
+  await assert.rejects(scanPayLink(link, keys, mockRpc(head, logs).rpc, { toBlock: head, cursor: { ...ok.state, pageSize: 0 } }), /pageSize/u);
+});
+
+test("isRangeTooLargeError matches the common public RPC messages and is checked before rate limits", () => {
+  for (const msg of [
+    "block range too large",
+    "eth_getLogs block range is too large, max is 10000",
+    "query returned more than 10000 results. Try with this block range [0x1, 0x2].",
+    "too many results",
+    "exceed maximum block range: 50000",
+    "Log response size exceeded. You can make eth_getLogs requests with up to a 2K block range",
+    "Block range limit exceeded",
+  ]) assert.equal(isRangeTooLargeError(new Error(msg)), true, msg);
+  for (const msg of ["429 Too Many Requests", "execution reverted", "header not found"]) {
+    assert.equal(isRangeTooLargeError(new Error(msg)), false, msg);
   }
 });

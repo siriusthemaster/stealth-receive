@@ -106,6 +106,7 @@ export {
 } from "./paylinkscan.js";
 export {
   PayLinkScanError,
+  isRangeTooLargeError,
   isRateLimitError,
   payLinkScanRecipient,
   scanPayLink,
@@ -114,3 +115,16 @@ export {
   type ScanPayLinkProgress,
   type ScanPayLinkResult,
 } from "./scanpaylink.js";
+export {
+  DELEGATION_PREFIX,
+  KNOWN_POISONING_DELEGATES,
+  POISONING_LIST_SOURCE,
+  POISONING_WARNING,
+  checkRecipientPoisoning,
+  classifyRecipientCode,
+  getCodeFromProvider,
+  parseDelegation,
+  type Eip1193Like,
+  type GetCode,
+  type PoisoningCheck,
+} from "./poisoning.js";

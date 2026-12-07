@@ -71,7 +71,7 @@ No ephemeral server is required. Any public RPC that serves `eth_getLogs` is eno
 
 Scheme: ERC-5564 scheme 1 (secp256k1, compressed 33-byte keys, view tag = first byte of `keccak256(compressed ECDH secret)`).
 
-## Pay links (unreleased)
+## Pay links (new in 0.3.0)
 
 The same pay links as eph.money/r. Everything is in the URL fragment, so the meta-address, amount and note never reach a server log.
 
@@ -136,8 +136,22 @@ if (!r.done) { /* r.stoppedBy is "maxPages", "rateLimit" or "aborted": call agai
 - Resume: `r.state` records the range and the last block read. Passed back as `cursor`, the next call starts at `lastBlock + 1`, so nothing is read twice and nothing is skipped. Later calls on a finished cursor read only the new blocks. A longer `days` (or an earlier `fromBlock`) restarts the range and keeps what was already found. A cursor is bound to its chain and to the receiving keys; using it elsewhere throws.
 - The cursor stores only the public announcement fields of your payments. `r.payments` adds the one-time spend keys again from `keys` on every call.
 - Rate limits: HTTP 429, JSON-RPC `-32005` and "rate limit" / "too many requests" / "limit exceeded" errors are retried with exponential backoff (`retries` 5, `backoffMs` 1000, doubled each time up to `maxBackoffMs` 30000). When the limit lasts longer, the call returns `stoppedBy: "rateLimit"` with the progress kept. Other RPC errors throw `PayLinkScanError`, whose `state` is the progress up to the failure.
+- Capped ranges: some public RPCs refuse eth_getLogs with "block range too large" or "too many results". The scan then halves the page, retries the same block and stores the accepted size in the cursor as `pageSize`, so the next run starts at that size. `result.shrunk` counts the halvings. A 1 block page that is still refused throws `PayLinkScanError`. `isRangeTooLargeError` tells these errors apart.
 - Options: `cursor`, `fromBlock`, `toBlock`, `days`, `maxPages`, `pauseMs`, `retries`, `backoffMs`, `maxBackoffMs`, `onProgress`, `signal` (stops cleanly between pages), `sleep`.
 - `link` may be the pay link string, a `parsePayLink` result, or a chain (`"base"`, `8453`). If `keys.metaAddress` is set and the link names another meta-address, the call throws. `isRateLimitError` is exported too.
+
+## EIP-7702 address poisoning check (new in 0.3.0)
+
+Look-alike accounts that delegate (EIP-7702) to a poisoning contract get planted in transfer histories. Before you show a recipient taken from history, read its code and warn:
+
+```ts
+import { checkRecipientPoisoning, getCodeFromProvider } from "@ephmoney/stealth-receive";
+
+const check = await checkRecipientPoisoning(recipient, getCodeFromProvider(window.ethereum));
+if (check.knownPoisoning) showWarning(check.warning);
+```
+
+Code `0xef0100` followed by a delegate on `KNOWN_POISONING_DELEGATES` is flagged. The initial list is the two delegates from the [Ethereum Magicians report](https://ethereum-magicians.org/t/unlabeled-eip-7702-address-poisoning-infrastructure-26-687-delegated-look-alike-accounts-two-delegates/30651). Pass your own list as the third argument.
 
 ## ERC-8441 scheme 3: post-quantum stealth addresses (new in 0.2.0)
 

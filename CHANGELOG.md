@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+Additive release. Every 0.2.0 export is unchanged.
 
 Added
+
+* `scanPayLink` handles capped public RPCs: when eth_getLogs is refused with "block range too large", "too many results" or a similar message, the page is halved and the same block retried; the accepted size is kept in the cursor (`PayLinkScanState.pageSize`, optional, so older cursors still load) and `result.shrunk` counts the halvings. A 1 block page that is still refused throws `PayLinkScanError` with the progress. New `isRangeTooLargeError`. Offline tests on a mocked capped RPC.
+* EIP-7702 address poisoning check: `checkRecipientPoisoning`, `classifyRecipientCode`, `parseDelegation`, `getCodeFromProvider`, `KNOWN_POISONING_DELEGATES`, `POISONING_WARNING`, `POISONING_LIST_SOURCE`. Same API as erc8441-ts 0.2.0.
 
 * Pay links, byte-compatible with eph.money/r: `buildPayLink`, `parsePayLink`, `parsePayLinkAmount`, `payLinkChain`, `PAY_LINK_CHAINS`, `PAY_LINK_HOST`, `PAY_LINK_MAX_ETH`, `PAY_LINK_NOTE_MAX`. Main entry, Node 18 compatible, no new dependency. Tests check them against vectors from the live /r bundle.
 * Pay-link scan settings, the same as eph.money/r-scan: `PAY_LINK_SCAN` (Announcer, scheme id, topics, public RPC, eth_getLogs span, look-back, fixed start and the checked Announcer creation block for `eth`, `base`, `arb`, `rh`), `payLinkScanConfig`, `payLinkScanStart`, `payLinkScanFilter`, `payLinkScanPages`, `PAY_LINK_SCAN_MAX_PAGES`. Tests check them against the live /r-scan bundle and run an offline pay link, pay and scan round trip.
