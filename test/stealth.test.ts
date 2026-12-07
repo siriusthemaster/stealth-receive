@@ -70,7 +70,8 @@ test("wrong view tag is a cheap miss; another recipient cannot open the payment"
   const missTag = scanAnnouncement({
     pView: a.pView,
     ephemeralPublicKey: derived.ephemeralPublicKey,
-    expectedTag: "0x00",
+    // any tag except the real one (a fixed "0x00" failed 1 run in 256, when the real tag was 0x00)
+    expectedTag: derived.viewTag === "0x00" ? "0x01" : "0x00",
   });
   assert.deepEqual(missTag, { match: false, reason: "view tag mismatch" });
   const other = scanAnnouncement({

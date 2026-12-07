@@ -104,3 +104,13 @@ export {
   type PayLinkLogFilter,
   type PayLinkScanConfig,
 } from "./paylinkscan.js";
+export {
+  PayLinkScanError,
+  isRateLimitError,
+  payLinkScanRecipient,
+  scanPayLink,
+  type PayLinkScanState,
+  type ScanPayLinkOptions,
+  type ScanPayLinkProgress,
+  type ScanPayLinkResult,
+} from "./scanpaylink.js";

@@ -6,6 +6,11 @@ Added
 
 * Pay links, byte-compatible with eph.money/r: `buildPayLink`, `parsePayLink`, `parsePayLinkAmount`, `payLinkChain`, `PAY_LINK_CHAINS`, `PAY_LINK_HOST`, `PAY_LINK_MAX_ETH`, `PAY_LINK_NOTE_MAX`. Main entry, Node 18 compatible, no new dependency. Tests check them against vectors from the live /r bundle.
 * Pay-link scan settings, the same as eph.money/r-scan: `PAY_LINK_SCAN` (Announcer, scheme id, topics, public RPC, eth_getLogs span, look-back, fixed start and the checked Announcer creation block for `eth`, `base`, `arb`, `rh`), `payLinkScanConfig`, `payLinkScanStart`, `payLinkScanFilter`, `payLinkScanPages`, `PAY_LINK_SCAN_MAX_PAGES`. Tests check them against the live /r-scan bundle and run an offline pay link, pay and scan round trip.
+* `scanPayLink(link, keys, rpc?, opts?)`: scans the pay link's chain in one call with the /r-scan settings and pages (default public RPC through `httpRpc`), returns the payments with their spend keys and a JSON-safe cursor (`PayLinkScanState`, no private key) to resume at `lastBlock + 1`. Rate limits (HTTP 429, -32005) back off exponentially and, when they last, stop with `stoppedBy: "rateLimit"` and the progress kept; other RPC errors throw `PayLinkScanError` with the progress. Also `isRateLimitError`, `payLinkScanRecipient`. Offline tests on a mocked RPC and a mocked fetch.
+
+Fixed
+
+* Test: the "wrong view tag" check used a fixed `0x00` tag and failed in 1 of 256 runs, when the random payment's real tag was `0x00`. It now uses a tag that always differs.
 
 ## 0.2.0
 

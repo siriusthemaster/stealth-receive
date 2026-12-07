@@ -1,0 +1,300 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import {
+  ANNOUNCEMENT_TOPIC,
+  ANNOUNCER,
+  PAY_LINK_SCAN,
+  PayLinkScanError,
+  buildPayLink,
+  generateStealthKeys,
+  httpRpc,
+  isRateLimitError,
+  parsePayLink,
+  payLinkScanPages,
+  payLinkScanRecipient,
+  payLinkScanStart,
+  preparePayment,
+  publicKeyToAddress,
+  scanPayLink,
+  type PayLinkLogFilter,
+  type RpcLog,
+} from "../src/index.ts";
+
+// Offline: every RPC here is a mock. Nothing touches the network.
+
+type ChainLog = RpcLog & { address: string };
+
+function logFromAnnounce(data: string, caller: string, blockNumber: number): RpcLog {
+  const d = data.slice(10);
+  const w = (i: number) => d.slice(i * 64, i * 64 + 64);
+  const o2 = BigInt("0x" + w(3)) - 0x80n + 0x40n;
+  return {
+    topics: [ANNOUNCEMENT_TOPIC, "0x" + w(0), "0x" + w(1), "0x" + caller.slice(2).toLowerCase().padStart(64, "0")],
+    data: "0x" + (0x40).toString(16).padStart(64, "0") + o2.toString(16).padStart(64, "0") + d.slice(4 * 64),
+    blockNumber: "0x" + blockNumber.toString(16),
+    transactionHash: "0x" + blockNumber.toString(16).padStart(64, "0"),
+    logIndex: "0x0",
+  };
+}
+
+function getLogs(logs: ChainLog[], f: PayLinkLogFilter) {
+  const from = Number(BigInt(f.fromBlock));
+  const to = Number(BigInt(f.toBlock));
+  return logs.filter((l) => {
+    const b = Number(BigInt(l.blockNumber!));
+    return l.address.toLowerCase() === f.address.toLowerCase() && b >= from && b <= to &&
+      f.topics.every((t, i) => (l.topics![i] || "").toLowerCase() === t.toLowerCase());
+  });
+}
+
+/** Mock chain: eth_blockNumber and eth_getLogs, with an optional hook that may throw (rate limits). */
+function mockRpc(head: number, logs: ChainLog[], hook?: (method: string, n: number, params: unknown[]) => void) {
+  const calls: Array<{ method: string; params: unknown[] }> = [];
+  let n = 0;
+  const rpc = async ({ method, params = [] }: { method: string; params?: unknown[] }) => {
+    n += 1;
+    hook?.(method, n, params);
+    calls.push({ method, params });
+    if (method === "eth_blockNumber") return "0x" + head.toString(16);
+    if (method === "eth_getLogs") return getLogs(logs, params[0] as PayLinkLogFilter);
+    throw new Error("unexpected " + method);
+  };
+  return { rpc, calls, getLogsCalls: () => calls.filter((c) => c.method === "eth_getLogs").map((c) => c.params[0] as PayLinkLogFilter) };
+}
+
+/** Base pay link, one payment to us near the start, one at the end, plus noise from another receiver. */
+function baseFixture() {
+  const keys = generateStealthKeys();
+  const link = buildPayLink(keys.metaAddress, { amount: "0.02", chain: "base" });
+  const p = parsePayLink(link);
+  const head = 39_000_000;
+  const start = payLinkScanStart(p, head);
+  const pay1 = preparePayment({ metaAddress: keys.metaAddress, amountWei: 2n * 10n ** 16n });
+  const pay2 = preparePayment({ metaAddress: keys.metaAddress, amountWei: 5n * 10n ** 15n });
+  const other = preparePayment({ metaAddress: generateStealthKeys().metaAddress, amountWei: 1n });
+  const logs: ChainLog[] = [
+    { ...logFromAnnounce(pay1.announceTx.data, "0x" + "11".repeat(20), start + 10), address: ANNOUNCER },
+    { ...logFromAnnounce(other.announceTx.data, "0x" + "22".repeat(20), start + 60_000), address: ANNOUNCER },
+    { ...logFromAnnounce(pay2.announceTx.data, "0x" + "33".repeat(20), head - 5), address: ANNOUNCER },
+  ];
+  return { keys, link, p, head, start, pay1, pay2, logs };
+}
+
+const noSleep = () => Promise.resolve();
+const addr = (priv: string) => publicKeyToAddress(secp256k1.ProjectivePoint.fromPrivateKey(priv.slice(2)));
+
+test("scanPayLink reads the /r-scan pages of the link's chain and finds both payments with their spend keys", async () => {
+  const f = baseFixture();
+  const m = mockRpc(f.head, f.logs);
+  const progress: number[] = [];
+  const r = await scanPayLink(f.link, f.keys, m.rpc, { sleep: noSleep, onProgress: (x) => progress.push(x.to) });
+  assert.equal(r.chain.key, "base");
+  assert.equal(r.done, true);
+  assert.equal(r.stoppedBy, "done");
+  // Same eth_getLogs objects as payLinkScanPages (= /r-scan), Base span 50,000, 14 days = 13 pages.
+  const want = payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head });
+  assert.deepEqual(m.getLogsCalls(), want);
+  assert.equal(r.pages, want.length);
+  assert.equal(progress.length, want.length);
+  assert.equal(r.checked, 3);
+  assert.equal(r.payments.length, 2);
+  const byAddr = new Map(r.payments.map((x) => [x.stealthAddress.toLowerCase(), x]));
+  for (const pay of [f.pay1, f.pay2]) {
+    const hit = byAddr.get(pay.stealthAddress.toLowerCase());
+    assert.ok(hit, "payment found");
+    assert.equal(addr(hit!.stealthPrivateKey).toLowerCase(), pay.stealthAddress.toLowerCase());
+  }
+  assert.equal(byAddr.get(f.pay1.stealthAddress.toLowerCase())!.amount, (2n * 10n ** 16n).toString());
+  // The cursor is safe to store: no private key material anywhere in it.
+  const json = JSON.stringify(r.state);
+  for (const x of r.payments) assert.ok(!json.includes(x.stealthPrivateKey.slice(2)));
+  assert.ok(!json.includes(f.keys.pView.slice(2)) && !json.includes(f.keys.pSpend.slice(2)));
+  assert.equal(r.state.recipient, payLinkScanRecipient(f.keys));
+  assert.equal(r.state.lastBlock, f.head);
+});
+
+test("resume: maxPages stops early, the JSON cursor continues at lastBlock + 1 with no gap and no re-read", async () => {
+  const f = baseFixture();
+  const m1 = mockRpc(f.head, f.logs);
+  const r1 = await scanPayLink(f.p, f.keys, m1.rpc, { maxPages: 4, sleep: noSleep });
+  assert.equal(r1.done, false);
+  assert.equal(r1.stoppedBy, "maxPages");
+  assert.equal(r1.pages, 4);
+  assert.equal(r1.payments.length, 1); // pay1 is in page 1, pay2 near the head
+  const saved = JSON.parse(JSON.stringify(r1.state));
+
+  const m2 = mockRpc(f.head, f.logs);
+  const r2 = await scanPayLink(f.p, f.keys, m2.rpc, { cursor: saved, sleep: noSleep });
+  assert.equal(r2.done, true);
+  assert.equal(Number(BigInt(m2.getLogsCalls()[0]!.fromBlock)), r1.state.lastBlock! + 1);
+  assert.deepEqual([...m1.getLogsCalls(), ...m2.getLogsCalls()], payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head }));
+  assert.equal(r2.payments.length, 2); // pay1 kept from the cursor, pay2 new
+  assert.equal(r2.state.found.length, 2);
+  assert.equal(saved.lastBlock, r1.state.lastBlock); // input cursor not mutated
+
+  // Running again on a finished cursor reads nothing and finds no duplicate.
+  const m3 = mockRpc(f.head, f.logs);
+  const r3 = await scanPayLink(f.p, f.keys, m3.rpc, { cursor: r2.state, sleep: noSleep });
+  assert.equal(m3.getLogsCalls().length, 0);
+  assert.equal(r3.done, true);
+  assert.equal(r3.payments.length, 2);
+
+  // New blocks later: only the new range is read.
+  const m4 = mockRpc(f.head + 120_000, f.logs);
+  const r4 = await scanPayLink(f.p, f.keys, m4.rpc, { cursor: r2.state, sleep: noSleep });
+  assert.equal(Number(BigInt(m4.getLogsCalls()[0]!.fromBlock)), f.head + 1);
+  assert.equal(m4.getLogsCalls().length, 3);
+  assert.equal(r4.payments.length, 2);
+});
+
+test("rate limit: HTTP 429 is retried with exponential backoff, then the scan carries on", async () => {
+  const f = baseFixture();
+  let getLogs = 0;
+  const m = mockRpc(f.head, f.logs, (method) => {
+    if (method !== "eth_getLogs") return;
+    getLogs += 1;
+    if (getLogs === 3 || getLogs === 4 || getLogs === 5) throw new Error("RPC eth_getLogs: HTTP 429");
+  });
+  const waits: number[] = [];
+  const r = await scanPayLink(f.link, f.keys, m.rpc, { sleep: async (ms) => void waits.push(ms), backoffMs: 500 });
+  assert.deepEqual(waits, [500, 1000, 2000]);
+  assert.equal(r.retried, 3);
+  assert.equal(r.done, true);
+  assert.equal(r.payments.length, 2);
+  assert.deepEqual(m.getLogsCalls(), payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head }));
+});
+
+test("rate limit that outlasts the retries returns the progress (stoppedBy rateLimit), resume finishes it", async () => {
+  const f = baseFixture();
+  let getLogs = 0;
+  const limited = mockRpc(f.head, f.logs, (method) => {
+    if (method === "eth_getLogs" && ++getLogs > 2) throw Object.assign(new Error("Too Many Requests"), { code: 429 });
+  });
+  const waits: number[] = [];
+  const r1 = await scanPayLink(f.link, f.keys, limited.rpc, {
+    retries: 3, backoffMs: 1000, maxBackoffMs: 2500, sleep: async (ms) => void waits.push(ms),
+  });
+  assert.equal(r1.stoppedBy, "rateLimit");
+  assert.equal(r1.done, false);
+  assert.match(r1.error!, /Too Many Requests/);
+  assert.deepEqual(waits, [1000, 2000, 2500]); // capped at maxBackoffMs
+  assert.equal(r1.pages, 2);
+  const pages = payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head });
+  assert.equal(r1.state.lastBlock, Number(BigInt(pages[1]!.toBlock)));
+  assert.equal(r1.payments.length, 1);
+
+  const ok = mockRpc(f.head, f.logs);
+  const r2 = await scanPayLink(f.link, f.keys, ok.rpc, { cursor: r1.state, sleep: noSleep });
+  assert.equal(r2.done, true);
+  assert.deepEqual(ok.getLogsCalls(), pages.slice(2));
+  assert.equal(r2.payments.length, 2);
+});
+
+test("default RPC is the chain's public RPC through httpRpc; HTTP 429 from fetch backs off", async () => {
+  const f = baseFixture();
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  let n = 0;
+  globalThis.fetch = (async (url: string, init: { body: string }) => {
+    urls.push(String(url));
+    const body = JSON.parse(init.body);
+    n += 1;
+    if (n === 2) return new Response("slow down", { status: 429 });
+    const result = body.method === "eth_blockNumber" ? "0x" + f.head.toString(16) : getLogs(f.logs, body.params[0]);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const waits: number[] = [];
+    const r = await scanPayLink(f.link, f.keys, undefined, { sleep: async (ms) => void waits.push(ms) });
+    assert.ok(urls.every((u) => u === PAY_LINK_SCAN.base.rpc));
+    assert.deepEqual(waits, [1000]);
+    assert.equal(r.done, true);
+    assert.equal(r.payments.length, 2);
+    // A URL string works too.
+    urls.length = 0;
+    n = 10;
+    await scanPayLink(f.link, f.keys, "https://rpc.example.invalid", { sleep: noSleep, maxPages: 1 });
+    assert.ok(urls.length > 0 && urls.every((u) => u === "https://rpc.example.invalid"));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(typeof httpRpc, "function");
+});
+
+test("other RPC errors throw PayLinkScanError with the progress so far; rate limit before start throws too", async () => {
+  const f = baseFixture();
+  let getLogs = 0;
+  const m = mockRpc(f.head, f.logs, (method) => {
+    if (method === "eth_getLogs" && ++getLogs === 3) throw new Error("RPC eth_getLogs: execution reverted");
+  });
+  await assert.rejects(scanPayLink(f.link, f.keys, m.rpc, { sleep: noSleep }), (e: unknown) => {
+    assert.ok(e instanceof PayLinkScanError);
+    assert.equal(e.state!.lastBlock, Number(BigInt(payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head })[1]!.toBlock)));
+    assert.equal(e.state!.found.length, 1);
+    return true;
+  });
+  const limited = mockRpc(f.head, f.logs, () => { throw new Error("HTTP 429"); });
+  await assert.rejects(scanPayLink(f.link, f.keys, limited.rpc, { retries: 1, sleep: noSleep }), (e: unknown) => {
+    assert.ok(e instanceof PayLinkScanError && e.state === null && isRateLimitError(e));
+    return true;
+  });
+});
+
+test("guards: cursor of another chain or other keys, a link for other keys, bad maxPages", async () => {
+  const f = baseFixture();
+  const m = mockRpc(f.head, f.logs);
+  const r = await scanPayLink(f.link, f.keys, m.rpc, { maxPages: 1, sleep: noSleep });
+  const otherKeys = generateStealthKeys();
+  await assert.rejects(scanPayLink("arb", f.keys, m.rpc, { cursor: r.state }), /cursor is for chain base, not arb/);
+  await assert.rejects(scanPayLink(1, f.keys, m.rpc, { cursor: r.state }), /not eth/);
+  // "base" as a bare word is the chain, so the Base cursor fits.
+  assert.equal((await scanPayLink("base", f.keys, m.rpc, { cursor: r.state, maxPages: 1, sleep: noSleep })).chain.key, "base");
+  await assert.rejects(scanPayLink(f.p.chain, otherKeys, m.rpc, { cursor: r.state }), /other keys/);
+  await assert.rejects(scanPayLink(f.link, otherKeys, m.rpc), /not for these keys/);
+  await assert.rejects(scanPayLink(f.link, f.keys, m.rpc, { maxPages: 0 }), /maxPages/);
+  await assert.rejects(scanPayLink(f.link, { pView: "", pSpend: "", PSpend: "" }, m.rpc), /keys need/);
+  await assert.rejects(scanPayLink(f.link, f.keys, m.rpc, { cursor: { ...r.state, v: 2 as 1 } }), /cursor format/);
+});
+
+test("chain forms, explicit range, a longer look-back restarts the range and keeps what was found", async () => {
+  const f = baseFixture();
+  // Chain id instead of a link (keys without metaAddress), explicit fromBlock/toBlock: no eth_blockNumber call.
+  const m = mockRpc(f.head, f.logs);
+  const { metaAddress: _m, ...bare } = f.keys;
+  void _m;
+  const r = await scanPayLink(8453, bare, m.rpc, { fromBlock: f.head - 100, toBlock: f.head, sleep: noSleep });
+  assert.equal(m.calls.filter((c) => c.method === "eth_blockNumber").length, 0);
+  assert.deepEqual(m.getLogsCalls(), payLinkScanPages("base", { fromBlock: f.head - 100, toBlock: f.head }));
+  assert.equal(r.payments.length, 1);
+  assert.equal(r.payments[0]!.stealthAddress.toLowerCase(), f.pay2.stealthAddress.toLowerCase());
+  // Same cursor with days: 14 starts earlier, so the range restarts and pay2 is kept.
+  const m2 = mockRpc(f.head, f.logs);
+  const r2 = await scanPayLink(f.p, f.keys, m2.rpc, { cursor: r.state, days: 14, sleep: noSleep });
+  assert.equal(r2.state.from, f.start);
+  assert.equal(Number(BigInt(m2.getLogsCalls()[0]!.fromBlock)), f.start);
+  assert.equal(r2.payments.length, 2);
+  // A pause between pages goes through the injected timer.
+  const pauses: number[] = [];
+  const m3 = mockRpc(f.head, f.logs);
+  await scanPayLink(f.p, f.keys, m3.rpc, { maxPages: 3, pauseMs: 250, sleep: async (ms) => void pauses.push(ms) });
+  assert.deepEqual(pauses, [250, 250]);
+  // Abort between pages: clean stop with a valid cursor.
+  const ac = new AbortController();
+  const m4 = mockRpc(f.head, f.logs);
+  const r4 = await scanPayLink(f.p, f.keys, m4.rpc, { signal: ac.signal, sleep: noSleep, onProgress: () => ac.abort() });
+  assert.equal(r4.stoppedBy, "aborted");
+  assert.equal(r4.pages, 1);
+  assert.equal(r4.done, false);
+});
+
+test("isRateLimitError recognises 429, -32005 and the usual messages, not other errors", () => {
+  for (const e of [
+    new Error("RPC eth_getLogs: HTTP 429"), { code: 429 }, { status: 429 }, { code: -32005, message: "x" },
+    new Error("rate limited"), new Error("Rate-limit reached"), new Error("Too Many Requests"),
+    new Error("RPC eth_getLogs: daily request limit exceeded"),
+  ]) assert.equal(isRateLimitError(e), true, String((e as Error).message ?? JSON.stringify(e)));
+  for (const e of [new Error("execution reverted"), new Error("HTTP 500"), null, undefined, { code: -32000 }, new Error("block 4290")]) {
+    assert.equal(isRateLimitError(e), false, String(e && (e as Error).message));
+  }
+});

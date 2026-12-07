@@ -119,6 +119,26 @@ const mine = scanAnnouncements(logs, keys);
 
 `payLinkScanStart(chain, latestBlock, days?)` uses the /r-scan rule (`days` back from the head, default per chain, never before the fixed Robinhood start) and also never starts before the Announcer was created. `payLinkScanFilter` is the `announcementLogFilter` format with the scheme 1 topic added, the same object /r-scan sends. `payLinkScanPages` cuts a range into pages of at most `logRange` blocks, 40 per call by default; resume from the last `toBlock + 1`. The table and the start-block vectors in `test/fixtures/paylink-scan-live-r-scan.json` come from the live /r-scan bundle. The Robinhood creation block is left unset: no public archive state or explorer API could confirm it, but no Announcement log exists before block 16,158,847.
 
+### Pay links: scan in one call, resume, back off (unreleased)
+
+`scanPayLink(link, keys, rpc?, opts?)` runs the loop above for you, the same way the live /r-scan page does: the link's chain, its `PAY_LINK_SCAN` settings and 40 eth_getLogs pages per run. Without `rpc` it uses the chain's public RPC through `httpRpc`; pass an RPC URL or your own `Rpc` to change that.
+
+```ts
+import { scanPayLink } from "@ephmoney/stealth-receive";
+
+let cursor = load(); // null the first time
+const r = await scanPayLink(link, keys, undefined, { cursor });
+save(r.state);        // JSON-safe, holds no private key
+for (const p of r.payments) console.log(p.stealthAddress, p.amount, p.blockNumber); // p.stealthPrivateKey spends it
+if (!r.done) { /* r.stoppedBy is "maxPages", "rateLimit" or "aborted": call again with cursor = r.state */ }
+```
+
+- Resume: `r.state` records the range and the last block read. Passed back as `cursor`, the next call starts at `lastBlock + 1`, so nothing is read twice and nothing is skipped. Later calls on a finished cursor read only the new blocks. A longer `days` (or an earlier `fromBlock`) restarts the range and keeps what was already found. A cursor is bound to its chain and to the receiving keys; using it elsewhere throws.
+- The cursor stores only the public announcement fields of your payments. `r.payments` adds the one-time spend keys again from `keys` on every call.
+- Rate limits: HTTP 429, JSON-RPC `-32005` and "rate limit" / "too many requests" / "limit exceeded" errors are retried with exponential backoff (`retries` 5, `backoffMs` 1000, doubled each time up to `maxBackoffMs` 30000). When the limit lasts longer, the call returns `stoppedBy: "rateLimit"` with the progress kept. Other RPC errors throw `PayLinkScanError`, whose `state` is the progress up to the failure.
+- Options: `cursor`, `fromBlock`, `toBlock`, `days`, `maxPages`, `pauseMs`, `retries`, `backoffMs`, `maxBackoffMs`, `onProgress`, `signal` (stops cleanly between pages), `sleep`.
+- `link` may be the pay link string, a `parsePayLink` result, or a chain (`"base"`, `8453`). If `keys.metaAddress` is set and the link names another meta-address, the call throws. `isRateLimitError` is exported too.
+
 ## ERC-8441 scheme 3: post-quantum stealth addresses (new in 0.2.0)
 
 Scheme 3 combines ML-KEM-768 and secp256k1, so an observer who records announcements today cannot link them to a receiver later. It is ERC-8441, announced under ERC-5564 `schemeId` 3. The code is the [erc8441-ts](https://github.com/siriusthemaster/erc8441-ts) reference and passes its official vectors (section 1, section 2, the Rust payment vector, ACVP ML-KEM-768, the retired-suite vector).
