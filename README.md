@@ -217,6 +217,49 @@ receiver.close();                                                          // ze
 
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
 
+## Hybrid by default: scheme 3 first, scheme 1 as the fallback (unreleased)
+
+Linking a stealth payment to its recipient today needs only secp256k1. An observer that records ERC-5564 announcements now can link them later with a quantum computer ("harvest now, link later"). Scheme 3 (ERC-8441: ML-KEM-768 plus secp256k1) closes that for discovery. These helpers in `@ephmoney/stealth-receive/pq` make it the default path while keeping scheme 1 working for everyone who has not moved yet. Everything reads the chain and returns unsigned transactions. Nothing signs or sends.
+
+What it does not change: spending. A one-time address is still a secp256k1 account, so funds there move with an ECDSA signature. The wallet label stays honest (`honestPqLabel`). ERC-8441 is authored by namnc, this is an independent implementation.
+
+```ts
+import {
+  generateHybridKeys, buildHybridRegistration, migrateToHybrid,
+  prepareHybridPaymentTo, hybridAnnouncementLogFilter, scanHybridLogs, createPqReceiver,
+} from "@ephmoney/stealth-receive/pq";
+
+// Recipient, new user: one signature, both schemes, registered side by side in ERC-6538.
+const keys = generateHybridKeys({ signature });            // keys.pq (scheme 3), keys.classic (scheme 1)
+const txs = buildHybridRegistration({ pqMetaAddress: keys.pq.metaAddress, classicMetaAddress: keys.classic.metaAddress });
+// txs[0] registerKeys(1, ...), txs[1] registerKeys(3, ...): the wallet sends both.
+
+// Recipient, existing user: one call. Scheme 1 stays registered and scanned.
+const m = await migrateToHybrid(provider, { registrant: account, signature });
+// m.status: "new" | "already-registered" | "replaces-existing"; m.txs: what to send (empty when already registered)
+
+// Payer: scheme 3 when the recipient has a valid scheme 3 key, scheme 1 otherwise.
+const pay = await prepareHybridPaymentTo(provider, { registrant: bob, amountWei: 10n ** 16n });
+// pay.schemeId, pay.sendTx, pay.announceTx, pay.note ("classical-only discovery privacy" on scheme 1), pay.fellBack
+
+// Scanner: one eth_getLogs filter and one pass for both schemes.
+const filter = hybridAnnouncementLogFilter({ fromBlock, toBlock });          // topics[1] = [3, 1]
+const found = scanHybridLogs(logs, { pq: createPqReceiver(keys.pq), classic: keys.classic });
+```
+
+| Function | Does |
+| --- | --- |
+| `generateHybridKeys({ signature or master, classic? })` | scheme 3 and scheme 1 keys from one secret (separate HKDF salts). `classic: { pSpend, pView }` keeps an existing user's scheme 1 keys, `classic: false` skips scheme 1 |
+| `buildHybridRegistration(...)` | scheme 1 `registerKeys`, then scheme 3 `registerKeys` (about 4.56M gas under Glamsterdam) or `commitKeys` (about 159k gas) with `commitmentsRegistry` |
+| `migrateToHybrid(provider, { registrant, signature })` | derives scheme 3 keys, reads the registry once, returns the registration. Idempotent. Warns when it would replace a different scheme 3 key |
+| `resolveRecipient`, `prepareHybridPaymentTo` | read ERC-6538 (and optionally an ERC-8441 commitment), pick scheme 3 or fall back to scheme 1 and say why. A cleared or malformed scheme 3 entry never blocks payment. `null` when nothing usable is registered |
+| `prepareHybridPayment({ recipient })` | for a meta-address you were handed (pay link, QR): 1250 bytes is scheme 3, 66 bytes is scheme 1 |
+| `hybridAnnouncementLogFilter`, `scanHybridLogs` | one request and one pass for both schemes. A repeated announcement counts once per scheme. Each log is read only under the scheme it carries |
+
+`createStealthWalletKit` is hybrid by default: `unlock` returns both meta-addresses and `registerTxs` (scheme 1 then scheme 3), `sync` scans both schemes in one filter, `prepareSweep` re-derives the key for either scheme, `prepareSend` follows the meta-address length, `prepareSendTo({ registrant })` reads the registry, and `migrate()` is the one-call migration. Pass `schemes: [3]` for scheme 3 only. `unlock(signature, { classicKeys })` keeps an existing user's scheme 1 keys.
+
+Not changed: the scheme 3 byte-level API, which passes the [erc8441-ts conformance suite](https://github.com/siriusthemaster/erc8441-ts/tree/main/conformance) 19/19. `test/conformance` runs the suite against both the byte API and the hybrid scan path when erc8441-ts is checked out next to this repo (or `ERC8441_TS_DIR` points at it).
+
 ## Wallet kit: ERC-8441 receive in one day (unreleased)
 
 `createStealthWalletKit({ provider, storage, account, startBlock })` from `@ephmoney/stealth-receive/pq` wraps the scheme 3 receive side for a wallet: `keyRequest`, `unlock(signature)` (meta-address, `st:eth:` URI, unsigned registration tx, optional commitment tx), `sync()` (resumable paged scan that halves refused ranges and stores progress after each page), `payments()`, `prepareSend`, `prepareSweep(payment, { to? })` (one-time key, EIP-7702 poisoning check on the destination, `eth_estimateGas`, unsigned type-2 tx) and `lock()`. It never signs or sends, and storage holds public data only. The plan for a wallet team, with UI labels and a done checklist: [INTEGRATION.md](INTEGRATION.md).

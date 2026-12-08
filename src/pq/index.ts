@@ -70,3 +70,35 @@ export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqV
 export * from '../commitments.js';
 export { createStealthWalletKit, memoryStorage } from './wallet-kit.js';
 export type { KitPayment, KitStorage, PreparedSweep, StealthWalletKit, StealthWalletKitOptions, SyncResult } from './wallet-kit.js';
+export {
+  CLASSICAL_ONLY_NOTE,
+  HYBRID_DEFAULT_SCHEMES,
+  SCHEME_CLASSIC,
+  SCHEME_HYBRID,
+  buildHybridRegistration,
+  classicKeysFromMaster,
+  classicKeysFromPrivate,
+  generateHybridKeys,
+  hybridAnnouncementLogFilter,
+  migrateToHybrid,
+  prepareHybridPayment,
+  prepareHybridPaymentTo,
+  readRegistryEntry,
+  recipientFromMetaAddress,
+  resolveRecipient,
+  scanHybridLogs,
+  schemeOfMetaAddress,
+} from './hybrid.js';
+export type {
+  ClassicKeyInput,
+  ClassicKeys,
+  HybridKeys,
+  HybridMigration,
+  HybridPayment,
+  HybridRecipient,
+  HybridScanKeys,
+  MigrationStatus,
+  PreparedHybridPayment,
+  RegistrationTx,
+} from './hybrid.js';
+export type { KitUnlock } from './wallet-kit.js';

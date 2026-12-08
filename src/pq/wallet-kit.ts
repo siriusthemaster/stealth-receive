@@ -16,6 +16,7 @@
 import { buildCommitKeysTx } from '../commitments.js';
 import { checkRecipientPoisoning, getCodeFromProvider, type Eip1193Like, type PoisoningCheck } from '../poisoning.js';
 import { isRangeTooLargeError } from '../scanpaylink.js';
+import type { Rpc } from '../commitments.js';
 import { REGISTRY, SCHEME_ID } from './constants.js';
 import { encodeRegisterKeys } from './contracts.js';
 import { fromHex, type Hex } from './bytes.js';
@@ -25,14 +26,26 @@ import { honestPqLabel, type PqReceiveLabel } from './receive-flow.js';
 import {
   KEY_DERIVATION_MESSAGE,
   createPqReceiver,
-  generatePqKeys,
-  pqAnnouncementLogFilter,
-  preparePqPayment,
-  scanPqLogs,
+  masterKeyFromSignature,
   type PqLog,
-  type PqPayment,
-  type PreparedPqPayment,
+  type PqKeys,
 } from './sdk.js';
+import {
+  buildHybridRegistration,
+  generateHybridKeys,
+  hybridAnnouncementLogFilter,
+  migrateToHybrid,
+  prepareHybridPayment,
+  prepareHybridPaymentTo,
+  recipientFromMetaAddress,
+  scanHybridLogs,
+  type ClassicKeyInput,
+  type ClassicKeys,
+  type HybridMigration,
+  type HybridPayment,
+  type PreparedHybridPayment,
+  type RegistrationTx,
+} from './hybrid.js';
 
 export type KitStorage = {
   get(key: string): string | null | undefined | Promise<string | null | undefined>;
@@ -63,12 +76,26 @@ export type StealthWalletKitOptions = {
   commitmentsRegistry?: string;
   /** Storage key prefix. Default `eph-stealth-kit:v1`. */
   storagePrefix?: string;
+  /**
+   * Schemes to receive on. Default `[3, 1]`: hybrid ERC-8441 scheme 3 first, ERC-5564 scheme 1 as the fallback, so
+   * payers that do not know scheme 3 still reach the user. Pass `[3]` for scheme 3 only.
+   */
+  schemes?: readonly (1 | 3)[];
 };
 
-/** A found payment as stored: public data only. */
-export type KitPayment = Omit<PqPayment, 'stealthPrivateKey' | 'amountWei'> & { amountWei: string | null };
+/** A found payment as stored: public data only. `schemeId` is 3 for payments stored before the kit scanned scheme 1. */
+export type KitPayment = Omit<HybridPayment, 'stealthPrivateKey' | 'amountWei'> & { amountWei: string | null };
 
-export type SyncResult = { newPayments: KitPayment[]; scannedFrom: number; scannedTo: number; pages: number; label: PqReceiveLabel };
+export type SyncResult = {
+  newPayments: KitPayment[];
+  scannedFrom: number;
+  scannedTo: number;
+  pages: number;
+  /** The scheme 3 label (kept for compatibility). Per payment, see `labels`. */
+  label: PqReceiveLabel;
+  /** The honest label per scheme: `labels[3]` hybrid discovery, `labels[1]` classical. */
+  labels: Record<1 | 3, PqReceiveLabel>;
+};
 
 export type PreparedSweep = {
   /** The one-time key for `tx.from`. Secret: import into the wallet's signer for this one transaction, then drop. */
@@ -77,6 +104,21 @@ export type PreparedSweep = {
   /** The destination's EIP-7702 poisoning check. A non-null `warning` means: show it and ask again. */
   destination: PoisoningCheck;
   label: PqReceiveLabel;
+  /** The scheme the payment arrived under. */
+  schemeId: 1 | 3;
+};
+
+export type KitUnlock = {
+  /** Scheme 3 meta-address, 1250 bytes. */
+  metaAddress: Hex;
+  metaUri: string;
+  /** Scheme 3 registration (`registerKeys(3, ...)`), the wallet sends it once. */
+  registerTx: { to: string; value: '0x0'; data: Hex };
+  commitTx: { to: string; value: string; data: string } | null;
+  /** Scheme 1 meta-address (66 bytes) when scheme 1 is on, else `null`. */
+  classicMetaAddress: string | null;
+  /** Every registration in order: scheme 1, then scheme 3 (`commitKeys` instead when `commitmentsRegistry` is set). */
+  registerTxs: RegistrationTx[];
 };
 
 export type StealthWalletKit = {
@@ -84,18 +126,26 @@ export type StealthWalletKit = {
   /** The message the wallet asks the user to sign to derive the stealth keys. Same message every time. */
   keyRequest(): { message: string };
   /** Derive the keys from the user's signature and open the receiver. Returns what the UI shows and the one-time registration tx. */
-  unlock(signature: string): {
-    metaAddress: Hex;
-    metaUri: string;
-    registerTx: { to: string; value: '0x0'; data: Hex };
-    commitTx: { to: string; value: string; data: string } | null;
-  };
+  unlock(signature: string, opts?: { classicKeys?: ClassicKeyInput }): KitUnlock;
   /** Scan new blocks for payments, resume from the stored cursor, store and return what is new. */
   sync(opts?: { toBlock?: number }): Promise<SyncResult>;
   /** Every payment found so far, from storage. */
   payments(): Promise<KitPayment[]>;
-  /** Pay someone's stealth meta-address: two unsigned transactions, send then announce. Needs no keys. */
-  prepareSend(opts: { metaAddress: string; amountWei: bigint }): PreparedPqPayment;
+  /**
+   * Pay someone's stealth meta-address: two unsigned transactions, send then announce. Needs no keys. The scheme
+   * follows the meta-address: 1250 bytes pays under scheme 3, 66 bytes under scheme 1.
+   */
+  prepareSend(opts: { metaAddress: string; amountWei: bigint }): PreparedHybridPayment;
+  /**
+   * Pay an account: read its ERC-6538 entries and pay under scheme 3 when it has a valid scheme 3 key, else under
+   * scheme 1. `null` when the account registered nothing usable.
+   */
+  prepareSendTo(opts: { registrant: string; amountWei: bigint }): Promise<PreparedHybridPayment | null>;
+  /**
+   * One-call migration for an existing user: derive this wallet's scheme 3 keys and read what is registered. Returns
+   * the registration to send (nothing when the same key is already registered). Needs `unlock` first.
+   */
+  migrate(): Promise<HybridMigration>;
   /** Move a received payment to `to` (default: the wallet account). Reads balance, fee and gas; returns an unsigned tx and its key. */
   prepareSweep(payment: { stealthAddress: string; blockNumber?: number | null }, opts?: { to?: string; maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint }): Promise<PreparedSweep>;
   /** Zero-fill the keys. sync and prepareSweep throw until unlock is called again. */
@@ -108,11 +158,18 @@ const q = (v: bigint): Hex => `0x${v.toString(16)}`;
 export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWalletKit {
   const { provider, storage } = opts;
   const account = opts.account.toLowerCase();
+  const schemes = [...new Set(opts.schemes ?? ([3, 1] as const))];
+  const withClassic = schemes.includes(1);
+  const withPq = schemes.includes(3);
   const prefix = `${opts.storagePrefix ?? 'eph-stealth-kit:v1'}:${account}`;
   const keyCursor = `${prefix}:cursor`;
   const keyPayments = `${prefix}:payments`;
   const keyPage = `${prefix}:page`;
   let receiver: Receiver | null = null;
+  let classic: ClassicKeys | null = null;
+  let master: Uint8Array | null = null;
+
+  if (schemes.length === 0 || schemes.some((x) => x !== 1 && x !== 3)) throw new StealthError('invalid-suite', 'schemes must be 1, 3 or both');
 
   const rpc = (method: string, params: unknown[] = []): Promise<unknown> => provider.request({ method, params });
   const live = (): Receiver => {
@@ -120,34 +177,55 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
 
     return receiver;
   };
-  const readPayments = async (): Promise<KitPayment[]> => JSON.parse((await storage.get(keyPayments)) ?? '[]') as KitPayment[];
+  const scanKeys = () => ({
+    ...(withPq ? { pq: live() } : {}),
+    ...(withClassic && classic !== null ? { classic } : {}),
+  });
+  const pk = (p: { schemeId?: 1 | 3; stealthAddress: string }): string => `${p.schemeId ?? 3}:${p.stealthAddress.toLowerCase()}`;
+  // Payments stored before scheme 1 was scanned have no schemeId: they are scheme 3.
+  const readPayments = async (): Promise<KitPayment[]> =>
+    (JSON.parse((await storage.get(keyPayments)) ?? '[]') as KitPayment[]).map((p) => ({ ...p, schemeId: p.schemeId ?? 3, discovery: p.discovery ?? 'post-quantum-hybrid' }));
+  const labels = (): Record<1 | 3, PqReceiveLabel> => ({ 1: honestPqLabel(1), 3: honestPqLabel(SCHEME_ID) });
 
   return {
     get locked() {
       return receiver === null || receiver.closed;
     },
     keyRequest: () => ({ message: KEY_DERIVATION_MESSAGE }),
-    unlock(signature) {
-      const keys = generatePqKeys({ signature });
+    unlock(signature, o = {}) {
+      const keys = generateHybridKeys({ signature, classic: withClassic ? o.classicKeys : false });
+      const pq = keys.pq as PqKeys;
 
       receiver?.close();
-      receiver = createPqReceiver(keys);
+      master?.fill(0);
+      receiver = createPqReceiver(pq);
+      master = masterKeyFromSignature(signature);
+      classic = withClassic ? keys.classic : null;
+
+      const registerTxs = buildHybridRegistration({
+        pqMetaAddress: pq.metaAddress,
+        classicMetaAddress: classic?.metaAddress ?? null,
+        commitmentsRegistry: opts.commitmentsRegistry,
+      });
 
       return {
-        metaAddress: keys.metaAddress,
-        metaUri: keys.metaUri,
-        registerTx: { to: REGISTRY, value: '0x0', data: encodeRegisterKeys(fromHex(keys.metaAddress), SCHEME_ID) },
-        commitTx: opts.commitmentsRegistry === undefined ? null : buildCommitKeysTx({ registry: opts.commitmentsRegistry, meta: keys.metaAddress }),
+        metaAddress: pq.metaAddress,
+        metaUri: pq.metaUri,
+        registerTx: { to: REGISTRY, value: '0x0', data: encodeRegisterKeys(fromHex(pq.metaAddress), SCHEME_ID) },
+        commitTx: opts.commitmentsRegistry === undefined ? null : buildCommitKeysTx({ registry: opts.commitmentsRegistry, meta: pq.metaAddress }),
+        classicMetaAddress: classic?.metaAddress ?? null,
+        registerTxs,
       };
     },
     async sync(o = {}) {
-      const r = live();
+      live();
+      const keys = scanKeys();
       const head = o.toBlock ?? num(await rpc('eth_blockNumber'));
       const stored = await storage.get(keyCursor);
       const from = stored != null ? Number(stored) : opts.startBlock;
       let page = Number((await storage.get(keyPage)) ?? opts.pageSize ?? 5000);
       const known = await readPayments();
-      const seen = new Set(known.map((p) => p.stealthAddress.toLowerCase()));
+      const seen = new Set(known.map(pk));
       const fresh: KitPayment[] = [];
       let at = from;
       let pages = 0;
@@ -157,7 +235,7 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
         let logs: PqLog[];
 
         try {
-          logs = (await rpc('eth_getLogs', [pqAnnouncementLogFilter({ fromBlock: at, toBlock: to, announcer: opts.announcer })])) as PqLog[];
+          logs = (await rpc('eth_getLogs', [hybridAnnouncementLogFilter({ fromBlock: at, toBlock: to, announcer: opts.announcer, schemes })])) as PqLog[];
         } catch (e) {
           if (isRangeTooLargeError(e) && page > 1) {
             page = Math.max(1, Math.floor(page / 2));
@@ -168,9 +246,9 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
         }
 
         pages++;
-        for (const p of scanPqLogs(logs, r)) {
-          if (seen.has(p.stealthAddress.toLowerCase())) continue;
-          seen.add(p.stealthAddress.toLowerCase());
+        for (const p of scanHybridLogs(logs, keys)) {
+          if (seen.has(pk(p))) continue;
+          seen.add(pk(p));
           fresh.push({ ...p, amountWei: p.amountWei === null ? null : p.amountWei.toString() });
         }
         at = to + 1;
@@ -179,23 +257,33 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
         await storage.set(keyCursor, String(at));
       }
 
-      return { newPayments: fresh, scannedFrom: from, scannedTo: head, pages, label: honestPqLabel(SCHEME_ID) };
+      return { newPayments: fresh, scannedFrom: from, scannedTo: head, pages, label: honestPqLabel(SCHEME_ID), labels: labels() };
     },
     payments: readPayments,
-    prepareSend: ({ metaAddress, amountWei }) => preparePqPayment({ metaAddress, amountWei }),
+    prepareSend: ({ metaAddress, amountWei }) => prepareHybridPayment({ recipient: recipientFromMetaAddress(metaAddress), amountWei }),
+    prepareSendTo: ({ registrant, amountWei }) => prepareHybridPaymentTo(provider, { registrant, amountWei, commitmentsRegistry: opts.commitmentsRegistry }),
+    async migrate() {
+      live();
+
+      if (master === null) throw new StealthError('invalid-key', 'wallet kit is locked: call unlock(signature) first');
+
+      return migrateToHybrid(provider as Rpc, { registrant: account, master, commitmentsRegistry: opts.commitmentsRegistry });
+    },
     async prepareSweep(payment, o = {}) {
-      const r = live();
+      live();
+      const keys = scanKeys();
       const to = (o.to ?? account).toLowerCase();
       const destination = await checkRecipientPoisoning(to, getCodeFromProvider(provider));
       // Re-derive the key from the announcement on chain: storage is not trusted with key material.
       // One block only: wide ranges are refused by most public nodes.
       const address = payment.stealthAddress.toLowerCase();
-      const block = payment.blockNumber ?? (await readPayments()).find((p) => p.stealthAddress.toLowerCase() === address)?.blockNumber ?? null;
+      const known = (await readPayments()).find((p) => p.stealthAddress.toLowerCase() === address);
+      const block = payment.blockNumber ?? known?.blockNumber ?? null;
 
       if (block === null || block === undefined) throw new StealthError('key-mismatch', 'unknown payment: sync first, or pass its blockNumber');
-      const filter = pqAnnouncementLogFilter({ fromBlock: block, toBlock: block, announcer: opts.announcer });
-      const logs = (await rpc('eth_getLogs', [{ ...filter, topics: [...filter.topics, `0x${payment.stealthAddress.toLowerCase().slice(2).padStart(64, '0')}`] }])) as PqLog[];
-      const match = scanPqLogs(logs, r, { withKeys: true }).find((p) => p.stealthAddress.toLowerCase() === address);
+      const filter = hybridAnnouncementLogFilter({ fromBlock: block, toBlock: block, announcer: opts.announcer, schemes });
+      const logs = (await rpc('eth_getLogs', [{ ...filter, topics: [...filter.topics, `0x${address.slice(2).padStart(64, '0')}`] }])) as PqLog[];
+      const match = scanHybridLogs(logs, keys, { withKeys: true }).find((p) => p.stealthAddress.toLowerCase() === address);
 
       if (match?.stealthPrivateKey === undefined) throw new StealthError('key-mismatch', 'no announcement for this address belongs to these keys');
 
@@ -214,12 +302,16 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
         privateKey: match.stealthPrivateKey,
         tx: { from, to, value: q(value), gas: q(gas), maxFeePerGas: q(maxFee), maxPriorityFeePerGas: q(tip), type: '0x2' },
         destination,
-        label: honestPqLabel(SCHEME_ID),
+        label: honestPqLabel(match.schemeId),
+        schemeId: match.schemeId,
       };
     },
     lock() {
       receiver?.close();
       receiver = null;
+      master?.fill(0);
+      master = null;
+      classic = null;
     },
   };
 }

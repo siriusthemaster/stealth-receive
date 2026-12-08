@@ -14,7 +14,11 @@ This document is a plan for a wallet team to ship it in one working day. It is n
 | `payments()` | Everything found so far, from storage. | none |
 | `prepareSend({ metaAddress, amountWei })` | Pays someone else: two unsigned txs (send, announce). Needs no keys. | none |
 | `prepareSweep(payment, { to? })` | Re-derives the one-time key from the announcement on chain, checks the destination for EIP-7702 poisoning, reads balance, fee and `eth_estimateGas`, returns the key and an unsigned type-2 tx that moves everything minus the fee. | `eth_getLogs` (one block), `eth_getCode`, `eth_getBalance`, `eth_gasPrice`, `eth_estimateGas` |
+| `prepareSendTo({ registrant })` | Pays an account: reads its ERC-6538 entries, pays under scheme 3 when it has a valid scheme 3 key, else under scheme 1 (`fellBack`, `note`). `null` when nothing usable is registered. | `eth_call` (2) |
+| `migrate()` | One-call migration for a user who already has a scheme 1 entry: scheme 3 keys from the same signature, the registry read once, the registration to send (empty when the same key is already registered). | `eth_call` (2) |
 | `lock()` | Zero-fills the keys. `sync` and `prepareSweep` throw until the next `unlock`. | none |
+
+Hybrid is the default. `unlock` also returns `classicMetaAddress` (scheme 1) and `registerTxs` (scheme 1, then scheme 3), `sync` covers both schemes with one `eth_getLogs` filter, and `prepareSweep` works for payments of either scheme. Pass `schemes: [3]` for scheme 3 only. Existing scheme 1 users pass their keys with `unlock(signature, { classicKeys: { pSpend, pView } })`.
 
 Storage holds public data only: the cursor, the accepted page size and the found payments (address, block, tx hash, amount). No key, tracking key or one-time key is ever written. Tests check this.
 
@@ -51,6 +55,14 @@ const hash = await wallet.sendWithKey(sweep.privateKey, sweep.tx); // then drop 
 2. Sweep sends to the user's account by default. Pass `{ to }` for another address. The kit uses `eth_estimateGas`: after Glamsterdam a first transfer to an address with no history costs far more than 21000.
 3. The private key in `PreparedSweep` is for one transaction. Import it into the signer for that transaction only.
 4. Call `lock()` when the wallet locks.
+
+## Hybrid by default: what changes for your integration
+
+1. New users: send every tx in `registerTxs` (scheme 1 first, scheme 3 second). Show the scheme 3 meta-address as the address to share, keep scheme 1 for payers that do not know it yet.
+2. Existing users: call `kit.migrate()` (or `migrateToHybrid(provider, { registrant, signature })` without the kit). Show `notes`, send `txs` if any. Safe to call on every unlock: it returns no transactions when the key is already registered.
+3. Paying: call `prepareSendTo({ registrant })`. If `schemeId` is 1, show `note` ("classical-only discovery privacy") before the payer confirms. If it is `null`, the recipient has no usable registry entry: ask for a meta-address.
+4. Receiving: nothing to change in the UI. Payments carry `schemeId` and `discovery`. Label scheme 1 payments with the classical line, never with the hybrid one.
+5. Gas: scheme 3 `registerKeys` is about 4.56M gas under Glamsterdam. Offer the commitment path (`commitmentsRegistry`) where a commitments contract is deployed.
 
 ## Afternoon: labels and tests (2 hours)
 

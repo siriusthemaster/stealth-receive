@@ -4,6 +4,19 @@
 
 Additive release. Every 0.3.0 export is unchanged.
 
+Added (hybrid by default)
+
+* Hybrid receive, ERC-8441 scheme 3 first and ERC-5564 scheme 1 as the fallback (`/pq`): `generateHybridKeys`, `classicKeysFromMaster`, `classicKeysFromPrivate`, `buildHybridRegistration` (scheme 1 then scheme 3 `registerKeys`, or `commitKeys`), `migrateToHybrid` (one call for an existing scheme 1 user: derive scheme 3 keys, read the registry, return the registration, idempotent), `resolveRecipient` and `prepareHybridPaymentTo` (payer reads ERC-6538 or an ERC-8441 commitment and uses scheme 3 when a valid scheme 3 key exists, scheme 1 otherwise, with the reason), `prepareHybridPayment`, `recipientFromMetaAddress`, `schemeOfMetaAddress`, `readRegistryEntry`, `hybridAnnouncementLogFilter` (one eth_getLogs request for both schemes), `scanHybridLogs` (both schemes in one pass, one result per scheme and address), `CLASSICAL_ONLY_NOTE`. Nothing signs or sends.
+* `createStealthWalletKit` is hybrid by default: `unlock` also returns `classicMetaAddress` and `registerTxs`, `sync` and `prepareSweep` cover both schemes, new `prepareSendTo({ registrant })` and `migrate()`. `schemes: [3]` restores scheme 3 only, `unlock(signature, { classicKeys })` keeps an existing user's scheme 1 keys.
+* Tests: 30 hybrid tests (mock chain with an ERC-6538 registry and a commitments contract), and `test/conformance` runs the erc8441-ts conformance suite (19 cases) against the byte API and the hybrid scan path when erc8441-ts is checked out beside this repo.
+
+Changed (hybrid by default)
+
+* Kit `KitPayment` gains `schemeId` and `discovery`; payments stored by an earlier kit without `schemeId` are read as scheme 3. `PreparedSweep` gains `schemeId`. `SyncResult` gains `labels` (`label` is unchanged and is the scheme 3 label). `prepareSend` returns `PreparedHybridPayment`, a superset of `PreparedPqPayment` (adds `schemeId`, `discovery`, `note`, `fellBack`). These types only existed on the unreleased kit.
+* The kit's `eth_getLogs` filter now carries two scheme topics (`topics[1]` is an array). This is standard JSON-RPC.
+
+Honesty: scheme 3 protects discovery. Spending from a one-time address stays ECDSA, and scheme 1 payments keep classical-only discovery privacy.
+
 Added
 
 * `createStealthWalletKit`, `memoryStorage` (`/pq`): a wallet kit for ERC-8441 scheme 3 receive. `unlock(signature)` derives keys and returns the meta-address, URI and unsigned registration (and optional commitment) tx; `sync()` scans from a stored cursor, halves refused eth_getLogs ranges and persists after every page; `prepareSweep` re-derives the one-time key from the on-chain announcement, checks the destination for EIP-7702 poisoning and uses eth_estimateGas, never 21000; `lock()` zero-fills keys. Storage holds no key material. Plan in INTEGRATION.md.

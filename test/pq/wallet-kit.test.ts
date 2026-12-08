@@ -58,11 +58,11 @@ function chain() {
         case 'eth_blockNumber':
           return `0x${head.toString(16)}`;
         case 'eth_getLogs': {
-          const f = params[0] as { fromBlock: string; toBlock: string; topics: string[] };
+          const f = params[0] as { fromBlock: string; toBlock: string; topics: (string | string[] | null)[] };
           const from = Number(f.fromBlock);
           const to = f.toBlock === 'latest' ? head : Number(f.toBlock);
           if (to - from + 1 > 1000) throw Object.assign(new Error('query exceeds max block range 1000'), { code: -32600 });
-          return logs.filter((l) => Number(l.blockNumber) >= from && Number(l.blockNumber) <= to && f.topics.every((t, i) => t === null || l.topics[i]?.toLowerCase() === t.toLowerCase()));
+          return logs.filter((l) => Number(l.blockNumber) >= from && Number(l.blockNumber) <= to && f.topics.every((t: string | string[] | null, i: number) => t === null || (Array.isArray(t) ? t : [t]).some((x) => l.topics[i]?.toLowerCase() === x.toLowerCase())));
         }
         case 'eth_getBalance':
           return `0x${(balances.get(String(params[0]).toLowerCase()) ?? 0n).toString(16)}`;
