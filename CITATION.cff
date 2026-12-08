@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: If you use @ephmoney/stealth-receive, please cite it as below.
+title: "@ephmoney/stealth-receive: zero backend ERC-5564, ERC-6538 and ERC-8441 stealth receiving for wallets and agents"
+type: software
+authors:
+  - name: Sirius
+repository-code: https://github.com/siriusthemaster/stealth-receive
+url: https://www.npmjs.com/package/@ephmoney/stealth-receive
+license: MIT
+version: 0.4.0
+references:
+  - type: standard
+    title: "ERC-8441: Base1024 PQ Stealth Meta-Address Format and Scheme Registry"
+    authors:
+      - name: namnc
+      - name: Pierre
+      - name: kassandra.eth
+    url: https://eips.ethereum.org/EIPS/eip-8441

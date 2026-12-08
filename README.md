@@ -1,5 +1,8 @@
 # @ephmoney/stealth-receive
 
+[![npm](https://img.shields.io/npm/v/@ephmoney/stealth-receive)](https://www.npmjs.com/package/@ephmoney/stealth-receive)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Zero-backend TypeScript kit for **ERC-5564** (scheme 1, secp256k1 + view tags) and **ERC-6538** stealth meta-addresses. Wallets and AI agents can add private receiving in about ten minutes, with no server of yours in the path.
 
 Stealth hides the link to the receiver. The sender, the amount and the time stay visible on-chain. This is not a mixer and funds are not pooled.
