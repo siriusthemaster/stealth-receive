@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Added
+
+* `createStealthWalletKit`, `memoryStorage` (`/pq`): a wallet kit for ERC-8441 scheme 3 receive. `unlock(signature)` derives keys and returns the meta-address, URI and unsigned registration (and optional commitment) tx; `sync()` scans from a stored cursor, halves refused eth_getLogs ranges and persists after every page; `prepareSweep` re-derives the one-time key from the on-chain announcement, checks the destination for EIP-7702 poisoning and uses eth_estimateGas, never 21000; `lock()` zero-fills keys. Storage holds no key material. Plan in INTEGRATION.md.
+* `createPqReceiver(keys)`, `createReceiver(keys)`, `Receiver` (`/pq`): a key-holding receiver handle. Keys are parsed and expanded once (one ML-KEM keygen) and reused by every scan; `close()` zero-fills spending_sk, viewing_ec and the ML-KEM decapsulation key, and any later call throws. `scanPqLogs` and `receivePqWithLabel` accept a Receiver (add `withKeys: true` for one-time private keys). Same `createReceiver` as erc8441-ts. Existing key-object and scanner calls are unchanged.
+* `receivePqWithLabel`, `honestPqLabel`, `PQ_LABEL_TEXT` (`/pq`): one scheme 3 receive flow with an honest label. Discovery is post-quantum hybrid, spending stays ECDSA unless the sweep destination is a reviewed post-quantum-only account under Post-Quantum Account Facts (ERCs PR 2327).
+* `selectPqVerifier`, `localPqVerifier`, `precompilePqVerifier`, `DEFAULT_PQ_VERIFIER_FLAGS` (`/pq`): PQ signature verification behind one interface, ready for a post-fork precompile (EIP-8288 / leanPCS), feature flag `eip8288Precompile` off by default, falls back to the current JavaScript path, cross-checks while the fork is a draft.
+* `readPqAccountFacts`, `labelPqAccount`, `PQ_ACCOUNT_INTERFACE_ID` (`/pq`): the Account Facts tracker procedure, same code as erc8441-ts. Tests replay anvil answers recorded against 7702-receive's PrivateReceive7702.
+
 ## 0.3.0
 
 Additive release. Every 0.2.0 export is unchanged.

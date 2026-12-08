@@ -203,7 +203,37 @@ const payments = scanPqLogs(logs, { trackingKey, metaAddress, masterKey });
 
 The view tag is checked first, then ML-KEM decapsulation, then the derived address. Anything else is skipped as ERC-8441 section 2.7 says. For several batches build the scanner once with `createPqScanner(keys)` and pass it instead of `keys`.
 
+To keep the secret keys in one handle that you can wipe, use a receiver (unreleased):
+
+```ts
+import { createPqReceiver, scanPqLogs } from "@ephmoney/stealth-receive/pq";
+
+const receiver = createPqReceiver({ masterKey, trackingKey, metaAddress }); // one ML-KEM keygen
+const payments = scanPqLogs(logs, receiver, { withKeys: true });          // withKeys adds .stealthPrivateKey
+receiver.close();                                                          // zero-fills the keys; later calls throw
+```
+
+`createReceiver({ seed })` and `createReceiver({ spendingKey, trackingKey })` give the byte-level handle (`scan`, `scanOne`, `deriveStealthKey`, `close`).
+
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
+
+## Wallet kit: ERC-8441 receive in one day (unreleased)
+
+`createStealthWalletKit({ provider, storage, account, startBlock })` from `@ephmoney/stealth-receive/pq` wraps the scheme 3 receive side for a wallet: `keyRequest`, `unlock(signature)` (meta-address, `st:eth:` URI, unsigned registration tx, optional commitment tx), `sync()` (resumable paged scan that halves refused ranges and stores progress after each page), `payments()`, `prepareSend`, `prepareSweep(payment, { to? })` (one-time key, EIP-7702 poisoning check on the destination, `eth_estimateGas`, unsigned type-2 tx) and `lock()`. It never signs or sends, and storage holds public data only. The plan for a wallet team, with UI labels and a done checklist: [INTEGRATION.md](INTEGRATION.md).
+
+## Receive with an honest PQ label (unreleased)
+
+`receivePqWithLabel({ logs, keys, destination?, provider?, reviewedCodeHashes? })` from `@ephmoney/stealth-receive/pq` scans ERC-8441 scheme 3 announcements and returns the payments with a label a wallet can show as is:
+
+- Discovery: post-quantum hybrid (ML-KEM-768 + secp256k1). Linking a payment to the recipient needs both broken.
+- Spending: ECDSA (secp256k1). Every one-time address is a normal key.
+- Only when the sweep destination reads `post-quantum-only` under Post-Quantum Account Facts ([ERCs PR 2327](https://github.com/ethereum/ERCs/pull/2327)) on code the wallet has reviewed does the label say spending becomes post-quantum after the sweep. An EIP-7702 delegated EOA, including our own `PrivateReceive7702`, is always classical.
+
+`readPqAccountFacts` and `labelPqAccount` are the same reader as in erc8441-ts. Reads only (`eth_getCode`, `eth_call`), never signs or sends.
+
+## PQ verification after the EIP-8288 / leanPCS fork (unreleased, behind a flag)
+
+`selectPqVerifier({ flags, precompile })` returns one `PqVerifier` interface for ML-DSA-44 and SLH-DSA-SHA2-128s checks. Today it is `localPqVerifier` (JavaScript, noble). With `flags.eip8288Precompile = true` and a precompile or system verifier address, it asks that address by `eth_call` first and falls back to the local check on no code, a revert, a transport error or any output other than one 0 or 1 word. The flag is off by default, and while it is off the provider is never called. `crossCheck` (on by default) also runs the local check and throws on a disagreement. The fork has not fixed an address or a calldata layout, so the address is a required parameter and `defaultPrecompileCalldata` is a placeholder you replace with `encode`.
 
 ## Registry commitment: register in about 159k gas, not 4.56M (new in 0.2.0)
 

@@ -20,6 +20,8 @@ export { deriveStealthAddress, deriveStealthKey } from './stealth.js';
 export { checkStealthAddress, computeStealthKey, spendKey, stealthKeyFor } from './methods.js';
 export { bindScanner, createScanner, scanAnnouncement, scanAnnouncements } from './scanner.js';
 export type { AnnouncementFields, Match, Scanner } from './scanner.js';
+export { createReceiver } from './receiver.js';
+export type { Receiver, ReceiverKeys } from './receiver.js';
 export { createScannerSet, scanLog, selectSuite } from './selection.js';
 export type { LogMatch, RegistryEntries, ScannerSet, SuiteChoice } from './selection.js';
 export {
@@ -37,6 +39,7 @@ export { ANNOUNCER, REGISTRY } from './constants.js';
 export { deriveKeygenSeed, deriveKeys, SCHEME_NAME } from './derive.js';
 export {
   KEY_DERIVATION_MESSAGE,
+  createPqReceiver,
   createPqScanner,
   generatePqKeys,
   masterKeyFromSignature,
@@ -46,5 +49,24 @@ export {
   scanPqLogs,
   verifyCommittedMetaAddress,
 } from './sdk.js';
-export type { PqKeys, PqLog, PqPayment, PqScanKeys, PreparedPqPayment, ResolvedMetaAddress } from './sdk.js';
+export type { PqKeys, PqLog, ScanPqOptions, PqPayment, PqScanKeys, PreparedPqPayment, ResolvedMetaAddress } from './sdk.js';
+export {
+  labelPqAccount,
+  PQ_ACCOUNT_FUNCTIONS,
+  PQ_ACCOUNT_INTERFACE_ID,
+  readPqAccountFacts,
+} from './account-facts.js';
+export type { PqAccountFacts, PqAccountLabel, PqAccountReport, ReadPqAccountOptions } from './account-facts.js';
+export { honestPqLabel, PQ_LABEL_TEXT, receivePqWithLabel } from './receive-flow.js';
+export type { PqReceiveLabel, ReceivePqOptions } from './receive-flow.js';
+export {
+  DEFAULT_PQ_VERIFIER_FLAGS,
+  defaultPrecompileCalldata,
+  localPqVerifier,
+  precompilePqVerifier,
+  selectPqVerifier,
+} from './verifier.js';
+export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqVerifyResult, PrecompileConfig } from './verifier.js';
 export * from '../commitments.js';
+export { createStealthWalletKit, memoryStorage } from './wallet-kit.js';
+export type { KitPayment, KitStorage, PreparedSweep, StealthWalletKit, StealthWalletKitOptions, SyncResult } from './wallet-kit.js';

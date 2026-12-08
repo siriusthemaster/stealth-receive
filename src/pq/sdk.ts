@@ -18,6 +18,7 @@ import { decodeMetaAddress, metaAddressToUri, type MetaAddress } from './meta.js
 import { generateStealthAddress, type TestRandomness } from './sender.js';
 import { bindScanner, scanAnnouncement, type Scanner } from './scanner.js';
 import { stealthKeyFor } from './methods.js';
+import { createReceiver, type Receiver } from './receiver.js';
 
 type Bytes = Uint8Array | string;
 
@@ -212,15 +213,45 @@ export function createPqScanner(keys: Pick<PqScanKeys, 'trackingKey' | 'metaAddr
 }
 
 /**
+ * Open a key-holding {@link Receiver} for scheme 3 from the same fields {@link generatePqKeys} returns.
+ * Keys are parsed and expanded once (one ML-KEM keygen) and reused by every scan; call `close()` to
+ * zero-fill them. Throws `key-mismatch` when the keys do not belong to `metaAddress`.
+ */
+export function createPqReceiver(keys: Pick<PqKeys, 'masterKey' | 'trackingKey' | 'metaAddress'>): Receiver {
+  const receiver = createReceiver({ spendingKey: bytesOf(keys.masterKey, 'masterKey'), trackingKey: bytesOf(keys.trackingKey, 'trackingKey') });
+
+  if (!bytesEqual(receiver.publicMetaAddress, bytesOf(keys.metaAddress, 'metaAddress'))) {
+    receiver.close();
+    throw new StealthError('key-mismatch', 'keys do not belong to this meta-address');
+  }
+
+  return receiver;
+}
+
+export type ScanPqOptions = {
+  /** With a {@link Receiver}: add the one-time private key to each payment (a Receiver always holds the spending key). Default false. */
+  withKeys?: boolean;
+};
+
+/**
  * Recipient: find the payments in a list of Announcer logs. Skips everything that is not a valid
  * schemeId 3 announcement for these keys (view tag first, then ML-KEM decapsulation, then the address).
- * Pass a scanner from {@link createPqScanner} to scan several batches without repeating keygen.
+ * Pass a scanner from {@link createPqScanner}, or a {@link Receiver} from {@link createPqReceiver},
+ * to scan several batches without repeating keygen.
  */
-export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | Scanner & { masterKey?: Bytes }): PqPayment[] {
-  const scanner: Scanner = 'decapsulationKey' in keys ? keys : createPqScanner(keys);
-  const masterKey = keys.masterKey !== undefined ? bytesOf(keys.masterKey, 'masterKey') : null;
+export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | (Scanner & { masterKey?: Bytes }) | Receiver, opts: ScanPqOptions = {}): PqPayment[] {
+  let receiver: Receiver | null = null;
+  let scanner: Scanner | null = null;
+  let masterKey: Uint8Array | null = null;
 
-  if (masterKey !== null && !bytesEqual(publicKeyOf(masterKey), scanner.spendingPublicKey)) {
+  if ('scanOne' in keys) {
+    receiver = keys;
+  } else {
+    scanner = 'decapsulationKey' in keys ? keys : createPqScanner(keys);
+    masterKey = keys.masterKey !== undefined ? bytesOf(keys.masterKey, 'masterKey') : null;
+  }
+
+  if (masterKey !== null && scanner !== null && !bytesEqual(publicKeyOf(masterKey), scanner.spendingPublicKey)) {
     throw new StealthError('key-mismatch', 'masterKey does not match the spending key of this meta-address');
   }
 
@@ -237,8 +268,10 @@ export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | Scanner & {
     let match;
 
     try {
-      match = scanAnnouncement(scanner, decoded);
-    } catch {
+      match = receiver !== null ? receiver.scanOne(decoded) : scanAnnouncement(scanner!, decoded);
+    } catch (error) {
+      if (receiver !== null && receiver.closed) throw error;
+
       continue;
     }
 
@@ -257,7 +290,9 @@ export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | Scanner & {
       logIndex: num(log.logIndex),
     };
 
-    if (masterKey !== null) {
+    if (receiver !== null) {
+      if (opts.withKeys === true) payment.stealthPrivateKey = toHex(receiver.deriveStealthKey(match));
+    } else if (masterKey !== null) {
       payment.stealthPrivateKey = toHex(stealthKeyFor(masterKey, match.stealthAddress, match.sharedSecret));
     }
 
