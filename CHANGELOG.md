@@ -1,21 +1,25 @@
 # Changelog
 
-## 0.4.0
+## 0.5.0 (unreleased)
 
-Additive release. Every 0.3.0 export is unchanged.
+Hybrid by default. Every 0.4.0 export is kept.
 
-Added (hybrid by default)
+Added
 
 * Hybrid receive, ERC-8441 scheme 3 first and ERC-5564 scheme 1 as the fallback (`/pq`): `generateHybridKeys`, `classicKeysFromMaster`, `classicKeysFromPrivate`, `buildHybridRegistration` (scheme 1 then scheme 3 `registerKeys`, or `commitKeys`), `migrateToHybrid` (one call for an existing scheme 1 user: derive scheme 3 keys, read the registry, return the registration, idempotent), `resolveRecipient` and `prepareHybridPaymentTo` (payer reads ERC-6538 or an ERC-8441 commitment and uses scheme 3 when a valid scheme 3 key exists, scheme 1 otherwise, with the reason), `prepareHybridPayment`, `recipientFromMetaAddress`, `schemeOfMetaAddress`, `readRegistryEntry`, `hybridAnnouncementLogFilter` (one eth_getLogs request for both schemes), `scanHybridLogs` (both schemes in one pass, one result per scheme and address), `CLASSICAL_ONLY_NOTE`. Nothing signs or sends.
 * `createStealthWalletKit` is hybrid by default: `unlock` also returns `classicMetaAddress` and `registerTxs`, `sync` and `prepareSweep` cover both schemes, new `prepareSendTo({ registrant })` and `migrate()`. `schemes: [3]` restores scheme 3 only, `unlock(signature, { classicKeys })` keeps an existing user's scheme 1 keys.
 * Tests: 30 hybrid tests (mock chain with an ERC-6538 registry and a commitments contract), and `test/conformance` runs the erc8441-ts conformance suite (19 cases) against the byte API and the hybrid scan path when erc8441-ts is checked out beside this repo.
 
-Changed (hybrid by default)
+Changed
 
-* Kit `KitPayment` gains `schemeId` and `discovery`; payments stored by an earlier kit without `schemeId` are read as scheme 3. `PreparedSweep` gains `schemeId`. `SyncResult` gains `labels` (`label` is unchanged and is the scheme 3 label). `prepareSend` returns `PreparedHybridPayment`, a superset of `PreparedPqPayment` (adds `schemeId`, `discovery`, `note`, `fellBack`). These types only existed on the unreleased kit.
-* The kit's `eth_getLogs` filter now carries two scheme topics (`topics[1]` is an array). This is standard JSON-RPC.
+* Kit `KitPayment` gains `schemeId` and `discovery`; payments stored by an earlier kit without `schemeId` are read as scheme 3. `PreparedSweep` gains `schemeId`. `SyncResult` gains `labels` (`label` is unchanged and is the scheme 3 label). `prepareSend` returns `PreparedHybridPayment`, a superset of `PreparedPqPayment` (adds `schemeId`, `discovery`, `note`, `fellBack`). All additions are new fields; code written against the 0.4.0 kit keeps compiling.
+* Default behaviour of the 0.4.0 kit: `createStealthWalletKit` now uses `schemes: [3, 1]`, so `unlock` also derives scheme 1 keys from the same signature and `sync` also finds scheme 1 payments. Pass `schemes: [3]` to keep the 0.4.0 behaviour. The kit's `eth_getLogs` filter now carries two scheme topics (`topics[1]` is an array). This is standard JSON-RPC.
 
 Honesty: scheme 3 protects discovery. Spending from a one-time address stays ECDSA, and scheme 1 payments keep classical-only discovery privacy.
+
+## 0.4.0
+
+Additive release. Every 0.3.0 export is unchanged.
 
 Added
 

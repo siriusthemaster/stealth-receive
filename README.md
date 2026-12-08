@@ -217,7 +217,7 @@ receiver.close();                                                          // ze
 
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
 
-## Hybrid by default: scheme 3 first, scheme 1 as the fallback (unreleased)
+## Hybrid by default: scheme 3 first, scheme 1 as the fallback (0.5.0, unreleased)
 
 Linking a stealth payment to its recipient today needs only secp256k1. An observer that records ERC-5564 announcements now can link them later with a quantum computer ("harvest now, link later"). Scheme 3 (ERC-8441: ML-KEM-768 plus secp256k1) closes that for discovery. These helpers in `@ephmoney/stealth-receive/pq` make it the default path while keeping scheme 1 working for everyone who has not moved yet. Everything reads the chain and returns unsigned transactions. Nothing signs or sends.
 
