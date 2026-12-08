@@ -5,6 +5,7 @@
 Added
 
 * `receivePqWithLabel`, `honestPqLabel`, `PQ_LABEL_TEXT` (`/pq`): one scheme 3 receive flow with an honest label. Discovery is post-quantum hybrid, spending stays ECDSA unless the sweep destination is a reviewed post-quantum-only account under Post-Quantum Account Facts (ERCs PR 2327).
+* `selectPqVerifier`, `localPqVerifier`, `precompilePqVerifier`, `DEFAULT_PQ_VERIFIER_FLAGS` (`/pq`): PQ signature verification behind one interface, ready for a post-fork precompile (EIP-8288 / leanPCS), feature flag `eip8288Precompile` off by default, falls back to the current JavaScript path, cross-checks while the fork is a draft.
 * `readPqAccountFacts`, `labelPqAccount`, `PQ_ACCOUNT_INTERFACE_ID` (`/pq`): the Account Facts tracker procedure, same code as erc8441-ts. Tests replay anvil answers recorded against 7702-receive's PrivateReceive7702.
 
 ## 0.3.0

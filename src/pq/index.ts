@@ -56,4 +56,12 @@ export {
 export type { PqAccountFacts, PqAccountLabel, PqAccountReport, ReadPqAccountOptions } from './account-facts.js';
 export { honestPqLabel, PQ_LABEL_TEXT, receivePqWithLabel } from './receive-flow.js';
 export type { PqReceiveLabel, ReceivePqOptions } from './receive-flow.js';
+export {
+  DEFAULT_PQ_VERIFIER_FLAGS,
+  defaultPrecompileCalldata,
+  localPqVerifier,
+  precompilePqVerifier,
+  selectPqVerifier,
+} from './verifier.js';
+export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqVerifyResult, PrecompileConfig } from './verifier.js';
 export * from '../commitments.js';

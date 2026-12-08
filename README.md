@@ -215,6 +215,10 @@ The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnoun
 
 `readPqAccountFacts` and `labelPqAccount` are the same reader as in erc8441-ts. Reads only (`eth_getCode`, `eth_call`), never signs or sends.
 
+## PQ verification after the EIP-8288 / leanPCS fork (unreleased, behind a flag)
+
+`selectPqVerifier({ flags, precompile })` returns one `PqVerifier` interface for ML-DSA-44 and SLH-DSA-SHA2-128s checks. Today it is `localPqVerifier` (JavaScript, noble). With `flags.eip8288Precompile = true` and a precompile or system verifier address, it asks that address by `eth_call` first and falls back to the local check on no code, a revert, a transport error or any output other than one 0 or 1 word. The flag is off by default, and while it is off the provider is never called. `crossCheck` (on by default) also runs the local check and throws on a disagreement. The fork has not fixed an address or a calldata layout, so the address is a required parameter and `defaultPrecompileCalldata` is a placeholder you replace with `encode`.
+
 ## Registry commitment: register in about 159k gas, not 4.56M (new in 0.2.0)
 
 Under Glamsterdam (EIP-8037) a first-time `registerKeys(3, meta)` of the 1250-byte meta-address costs 4,563,569 gas, almost all of it 41 new storage slots. ERC-8441 section 4 lets a recipient store `keccak256(meta)` in one slot instead:
