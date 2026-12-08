@@ -47,4 +47,13 @@ export {
   verifyCommittedMetaAddress,
 } from './sdk.js';
 export type { PqKeys, PqLog, PqPayment, PqScanKeys, PreparedPqPayment, ResolvedMetaAddress } from './sdk.js';
+export {
+  labelPqAccount,
+  PQ_ACCOUNT_FUNCTIONS,
+  PQ_ACCOUNT_INTERFACE_ID,
+  readPqAccountFacts,
+} from './account-facts.js';
+export type { PqAccountFacts, PqAccountLabel, PqAccountReport, ReadPqAccountOptions } from './account-facts.js';
+export { honestPqLabel, PQ_LABEL_TEXT, receivePqWithLabel } from './receive-flow.js';
+export type { PqReceiveLabel, ReceivePqOptions } from './receive-flow.js';
 export * from '../commitments.js';

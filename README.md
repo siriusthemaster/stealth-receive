@@ -205,6 +205,16 @@ The view tag is checked first, then ML-KEM decapsulation, then the derived addre
 
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
 
+## Receive with an honest PQ label (unreleased)
+
+`receivePqWithLabel({ logs, keys, destination?, provider?, reviewedCodeHashes? })` from `@ephmoney/stealth-receive/pq` scans ERC-8441 scheme 3 announcements and returns the payments with a label a wallet can show as is:
+
+- Discovery: post-quantum hybrid (ML-KEM-768 + secp256k1). Linking a payment to the recipient needs both broken.
+- Spending: ECDSA (secp256k1). Every one-time address is a normal key.
+- Only when the sweep destination reads `post-quantum-only` under Post-Quantum Account Facts ([ERCs PR 2327](https://github.com/ethereum/ERCs/pull/2327)) on code the wallet has reviewed does the label say spending becomes post-quantum after the sweep. An EIP-7702 delegated EOA, including our own `PrivateReceive7702`, is always classical.
+
+`readPqAccountFacts` and `labelPqAccount` are the same reader as in erc8441-ts. Reads only (`eth_getCode`, `eth_call`), never signs or sends.
+
 ## Registry commitment: register in about 159k gas, not 4.56M (new in 0.2.0)
 
 Under Glamsterdam (EIP-8037) a first-time `registerKeys(3, meta)` of the 1250-byte meta-address costs 4,563,569 gas, almost all of it 41 new storage slots. ERC-8441 section 4 lets a recipient store `keccak256(meta)` in one slot instead:

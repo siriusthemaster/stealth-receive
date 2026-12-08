@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Added
+
+* `receivePqWithLabel`, `honestPqLabel`, `PQ_LABEL_TEXT` (`/pq`): one scheme 3 receive flow with an honest label. Discovery is post-quantum hybrid, spending stays ECDSA unless the sweep destination is a reviewed post-quantum-only account under Post-Quantum Account Facts (ERCs PR 2327).
+* `readPqAccountFacts`, `labelPqAccount`, `PQ_ACCOUNT_INTERFACE_ID` (`/pq`): the Account Facts tracker procedure, same code as erc8441-ts. Tests replay anvil answers recorded against 7702-receive's PrivateReceive7702.
+
 ## 0.3.0
 
 Additive release. Every 0.2.0 export is unchanged.
