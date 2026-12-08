@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Additive release. Every 0.3.0 export is unchanged.
 
 Added
 
