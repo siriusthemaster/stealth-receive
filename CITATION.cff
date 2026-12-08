@@ -10,7 +10,7 @@ license: MIT
 version: 0.4.0
 references:
   - type: standard
-    title: "ERC-8441: Base1024 PQ Stealth Meta-Address Format and Scheme Registry"
+    title: "ERC-8441: Hybrid post-quantum stealth address scheme"
     authors:
       - name: namnc
       - name: Pierre
