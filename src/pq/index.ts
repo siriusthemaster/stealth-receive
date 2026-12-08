@@ -68,3 +68,5 @@ export {
 } from './verifier.js';
 export type { PqSignatureScheme, PqVerifier, PqVerifierFlags, PqVerifyInput, PqVerifyResult, PrecompileConfig } from './verifier.js';
 export * from '../commitments.js';
+export { createStealthWalletKit, memoryStorage } from './wallet-kit.js';
+export type { KitPayment, KitStorage, PreparedSweep, StealthWalletKit, StealthWalletKitOptions, SyncResult } from './wallet-kit.js';

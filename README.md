@@ -217,6 +217,10 @@ receiver.close();                                                          // ze
 
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
 
+## Wallet kit: ERC-8441 receive in one day (unreleased)
+
+`createStealthWalletKit({ provider, storage, account, startBlock })` from `@ephmoney/stealth-receive/pq` wraps the scheme 3 receive side for a wallet: `keyRequest`, `unlock(signature)` (meta-address, `st:eth:` URI, unsigned registration tx, optional commitment tx), `sync()` (resumable paged scan that halves refused ranges and stores progress after each page), `payments()`, `prepareSend`, `prepareSweep(payment, { to? })` (one-time key, EIP-7702 poisoning check on the destination, `eth_estimateGas`, unsigned type-2 tx) and `lock()`. It never signs or sends, and storage holds public data only. The plan for a wallet team, with UI labels and a done checklist: [INTEGRATION.md](INTEGRATION.md).
+
 ## Receive with an honest PQ label (unreleased)
 
 `receivePqWithLabel({ logs, keys, destination?, provider?, reviewedCodeHashes? })` from `@ephmoney/stealth-receive/pq` scans ERC-8441 scheme 3 announcements and returns the payments with a label a wallet can show as is:
