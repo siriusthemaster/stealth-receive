@@ -151,6 +151,42 @@ test("scanAnnouncements recovers the payment from a synthetic announcer log", ()
   }) as { spendPrivateKey: string }).spendPrivateKey);
 });
 
+test("scanAnnouncements returns a replayed Announcement once", () => {
+  const keys = generateStealthKeys();
+  const esk = new Uint8Array(32).fill(7);
+  const pay = preparePayment({ metaAddress: keys.metaAddress, amountWei: 10n ** 17n, ephemeralPriv: esk });
+  const pad = (hex: string, n = 64) => hex.replace(/^0x/i, "").padStart(n, "0");
+  const tail = (hex: string) => {
+    const b = hex.replace(/^0x/i, "");
+    const len = (b.length / 2).toString(16).padStart(64, "0");
+    return len + b.padEnd(Math.ceil(b.length / 64) * 64, "0");
+  };
+  const eph = tail(pay.ephemeralPublicKey);
+  const md = tail(pay.metadata);
+  const data = "0x" + pad((64).toString(16)) + pad((64 + eph.length / 2).toString(16)) + eph + md;
+  const log = (tx: string, block: string) => ({
+    topics: [
+      ANNOUNCEMENT_TOPIC,
+      "0x" + pad(SCHEME_ID.toString(16)),
+      "0x" + pad(pay.stealthAddress.replace(/^0x/i, "")),
+      "0x" + pad("1111111111111111111111111111111111111111"),
+    ],
+    data,
+    blockNumber: block,
+    transactionHash: tx,
+    logIndex: "0x0",
+  });
+  const original = log("0x" + "aa".repeat(32), "0x100");
+  const replay = log("0x" + "bb".repeat(32), "0x101");
+  const hits = scanAnnouncements([original, replay], keys);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.txHash, original.transactionHash, "keeps the first (original) announcement");
+  assert.equal(scanAnnouncements([original, original], keys).length, 1, "same log twice (overlapping pages)");
+  // Parsed announcements (not raw logs) are deduplicated the same way.
+  const parsed = [parseAnnouncementLog(original)!, parseAnnouncementLog(replay)!];
+  assert.equal(scanAnnouncements(parsed, keys).length, 1);
+});
+
 test("ERC-6538 registry calldata and log filter are well-formed", () => {
   const keys = generateStealthKeys();
   const reg = encodeRegisterKeys(keys.metaAddress);

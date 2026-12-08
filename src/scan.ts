@@ -122,12 +122,19 @@ export function parseAnnouncementLog(log: RpcLog): ParsedAnnouncement | null {
 
 export type ScannedPayment = ParsedAnnouncement & { stealthPrivateKey: string; stealthAddress: string };
 
-/** Recipient: filter a list of announcer logs down to payments that belong to these keys. */
+/**
+ * Recipient: filter a list of announcer logs down to payments that belong to these keys.
+ * A replayed Announcement (same stealth address announced again in a later transaction) is returned once,
+ * from its first matching log.
+ */
 export function scanAnnouncements(
   logsOrAnnouncements: Array<RpcLog | ParsedAnnouncement>,
   keys: Pick<StealthKeys, "pView" | "pSpend" | "PSpend">,
 ): ScannedPayment[] {
   const out: ScannedPayment[] = [];
+  // The Announcer is permissionless, so anyone can re-emit a payment's Announcement, and overlapping
+  // eth_getLogs pages can return one log twice. Report each stealth address once, as the scheme 3 scanners do.
+  const seen = new Set<string>();
   for (const item of logsOrAnnouncements || []) {
     const a: ParsedAnnouncement | null =
       item && "ephemeralPublicKey" in item && "schemeId" in item
@@ -149,6 +156,9 @@ export function scanAnnouncements(
     if (!r.match || !r.stealthAddress || !r.spendPrivateKey || !r.spendAddress) continue;
     if (r.stealthAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
     if (r.spendAddress.toLowerCase() !== a.stealthAddress.toLowerCase()) continue;
+    const key = a.stealthAddress.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push({ ...a, stealthPrivateKey: r.spendPrivateKey, stealthAddress: r.stealthAddress });
   }
   return out;
