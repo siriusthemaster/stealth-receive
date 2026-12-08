@@ -203,6 +203,18 @@ const payments = scanPqLogs(logs, { trackingKey, metaAddress, masterKey });
 
 The view tag is checked first, then ML-KEM decapsulation, then the derived address. Anything else is skipped as ERC-8441 section 2.7 says. For several batches build the scanner once with `createPqScanner(keys)` and pass it instead of `keys`.
 
+To keep the secret keys in one handle that you can wipe, use a receiver (unreleased):
+
+```ts
+import { createPqReceiver, scanPqLogs } from "@ephmoney/stealth-receive/pq";
+
+const receiver = createPqReceiver({ masterKey, trackingKey, metaAddress }); // one ML-KEM keygen
+const payments = scanPqLogs(logs, receiver, { withKeys: true });          // withKeys adds .stealthPrivateKey
+receiver.close();                                                          // zero-fills the keys; later calls throw
+```
+
+`createReceiver({ seed })` and `createReceiver({ spendingKey, trackingKey })` give the byte-level handle (`scan`, `scanOne`, `deriveStealthKey`, `close`).
+
 The byte-level functions (`generateStealthAddress`, `createScanner`, `scanAnnouncement`, `deriveKeys`, `computeStealthKey`, `selectSuite`, ...) are exported from `/pq` as well. The `/pq` entry has its own `SCHEME_ID` (3), `ANNOUNCER`, `encodeAnnounce` and `ANNOUNCEMENT_TOPIC`, with byte arguments.
 
 ## Receive with an honest PQ label (unreleased)

@@ -10,7 +10,8 @@
 import { readPqAccountFacts, type PqAccountReport } from './account-facts.js';
 import type { Eip1193Like } from '../poisoning.js';
 import { SCHEME_ID } from './constants.js';
-import { scanPqLogs, type PqLog, type PqPayment, type PqScanKeys } from './sdk.js';
+import { scanPqLogs, type PqLog, type PqPayment, type PqScanKeys, type ScanPqOptions } from './sdk.js';
+import type { Receiver } from './receiver.js';
 import type { Scanner } from './scanner.js';
 
 export type PqReceiveLabel = {
@@ -56,7 +57,9 @@ export function honestPqLabel(schemeId: number, destination: PqAccountReport | n
 
 export type ReceivePqOptions = {
   logs: Iterable<PqLog>;
-  keys: PqScanKeys | (Scanner & { masterKey?: string | Uint8Array });
+  keys: PqScanKeys | (Scanner & { masterKey?: string | Uint8Array }) | Receiver;
+  /** Only used with a Receiver: add one-time private keys to the payments. */
+  withKeys?: ScanPqOptions['withKeys'];
   /** Where received funds get swept (usually the user's main account). Read with Account Facts when a provider is given. */
   destination?: string;
   provider?: Eip1193Like;
@@ -71,7 +74,7 @@ export type ReceivePqOptions = {
  * after a sweep. Reads only (eth_getCode, eth_call); never signs or sends.
  */
 export async function receivePqWithLabel(opts: ReceivePqOptions): Promise<{ payments: PqPayment[]; label: PqReceiveLabel }> {
-  const payments = scanPqLogs(opts.logs, opts.keys as PqScanKeys);
+  const payments = scanPqLogs(opts.logs, opts.keys as PqScanKeys, { withKeys: opts.withKeys });
   let destination: PqAccountReport | null = null;
 
   if (opts.destination !== undefined && opts.provider !== undefined) {
