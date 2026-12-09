@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed
+
+* `scanAnnouncements` (scheme 1) returns a replayed ERC-5564 Announcement once. The Announcer is permissionless, so anyone can re-emit a payment's announcement, and overlapping `eth_getLogs` pages can return one log twice; before, each matching log became one payment, so a wallet summing the result overstated what it received. Deduplicated by stealth address, as the scheme 3 scanners already do (bug bounty report of 8 Dec 2026).
+
 ## 0.5.0 (2026-12-09)
 
 Hybrid by default. Every 0.4.0 export is kept.
