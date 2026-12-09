@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-09)
 
 Hybrid by default. Every 0.4.0 export is kept.
 
