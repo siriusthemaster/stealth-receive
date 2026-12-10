@@ -128,3 +128,14 @@ export {
   type GetCode,
   type PoisoningCheck,
 } from "./poisoning.js";
+export {
+  readBalancesWithDecoys,
+  readVerifiedAnnouncementLogs,
+  type ChunkFailure,
+  type DecoyBalanceOptions,
+  type DecoyBalanceResult,
+  type Eip1193Request,
+  type VerifiedLog,
+  type VerifiedLogsOptions,
+  type VerifiedLogsResult,
+} from "./verifiedread.js";
