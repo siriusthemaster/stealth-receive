@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+Added
+
+* `scanPayLink` option `onRateLimit` (type `ScanPayLinkRateLimit`): called before every backoff pause with the method, attempt, pause, whether it will retry, the RPC message, the last block fully read and the head. With `onProgress` (per page, checked up to block n of head) a wallet can show scan status instead of silence while a public RPC rate limits.
+
 Fixed
 
+* `masterKeyFromSignature` (scheme 3) normalizes `s` to low-S before HKDF and rejects `r` or `s` outside `[1, n - 1]`. Before, the two malleable forms of one signature (`s` and `n - s`, which some wallets and libraries return) derived two different key sets, so a user could lose sight of payments after switching wallet (bug bounty 8441-01, 11 Dec 2026). Low-S signatures, what RFC 6979 wallets return, derive the same keys as 0.5.x. New `legacyMasterKeyFromSignature` and `masterKeyCandidatesFromSignature` expose the pre-fix twin of a high-S signature, and the wallet kit's `unlock(sig, { registeredMetaAddress })` opens that twin only when it is what the registry holds.
+* Scan batches (`scanPqLogs`, `scanHybridLogs`, scheme 1 `scanAnnouncements`) no longer throw on a log whose `blockNumber` or `logIndex` is not an integer (`1.5`, `'12.5'`): the field reads as `null` (new export `safeLogNumber`), and a malformed scheme 1 amount reads as `null`.
 * `scanAnnouncements` (scheme 1) returns a replayed ERC-5564 Announcement once. The Announcer is permissionless, so anyone can re-emit a payment's announcement, and overlapping `eth_getLogs` pages can return one log twice; before, each matching log became one payment, so a wallet summing the result overstated what it received. Deduplicated by stealth address, as the scheme 3 scanners already do (bug bounty report of 8 Dec 2026).
 
 ## 0.5.0 (2026-12-09)

@@ -113,6 +113,7 @@ export {
   type PayLinkScanState,
   type ScanPayLinkOptions,
   type ScanPayLinkProgress,
+  type ScanPayLinkRateLimit,
   type ScanPayLinkResult,
 } from "./scanpaylink.js";
 export {

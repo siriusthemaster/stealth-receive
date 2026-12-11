@@ -40,6 +40,24 @@ export type PayLinkScanState = {
 
 export type ScanPayLinkProgress = { from: number; to: number; head: number; checked: number; found: number };
 
+/**
+ * Sent while the RPC rate limits, before each backoff pause, so a wallet can say "RPC is rate limiting,
+ * retrying in 4 s (checked up to block n)" instead of going silent. `lastBlock` is the last block fully
+ * read (null before the first page). `willRetry: false` means retries ran out and the call is about to
+ * return `stoppedBy: "rateLimit"` with the cursor kept.
+ */
+export type ScanPayLinkRateLimit = {
+  method: string;
+  /** 1 for the first rate limit on this call. */
+  attempt: number;
+  /** Pause before the next try, 0 when willRetry is false. */
+  waitMs: number;
+  willRetry: boolean;
+  message: string;
+  lastBlock: number | null;
+  head: number | null;
+};
+
 export type ScanPayLinkOptions = {
   /** Cursor from an earlier run (result.state). Continues at lastBlock + 1. */
   cursor?: PayLinkScanState | null;
@@ -62,6 +80,8 @@ export type ScanPayLinkOptions = {
   /** Timer used for pauses and backoff (tests pass a fake one). */
   sleep?: (ms: number) => Promise<void>;
   onProgress?: (p: ScanPayLinkProgress) => void;
+  /** Called on every rate limit, before the backoff pause (see ScanPayLinkRateLimit). */
+  onRateLimit?: (r: ScanPayLinkRateLimit) => void;
   /** Stops cleanly between pages; the cursor stays valid. */
   signal?: AbortSignal;
 };
@@ -196,6 +216,7 @@ export async function scanPayLink(
   let retried = 0;
   let shrunk = 0;
   let rateLimitMsg: string | undefined;
+  let knownHead: number | null = null;
 
   // One RPC call with backoff. Returns { ok: false } when the rate limit outlasts the retries, and
   // { ok: false, range } when eth_getLogs was refused for a too large range or result set.
@@ -208,9 +229,15 @@ export async function scanPayLink(
         if (method === "eth_getLogs" && isRangeTooLargeError(e)) return { ok: false, range: String((e as Error)?.message ?? e) };
         if (!isRateLimitError(e)) throw new PayLinkScanError(`RPC ${method} failed: ${(e as Error)?.message ?? e}`, state, e);
         rateLimitMsg = String((e as Error)?.message ?? e);
-        if (attempt >= retries || opts.signal?.aborted) return { ok: false };
+        const willRetry = !(attempt >= retries || opts.signal?.aborted);
+        const waitMs = willRetry ? Math.min(maxBackoffMs, backoffMs * 2 ** attempt) : 0;
+        opts.onRateLimit?.({
+          method, attempt: attempt + 1, waitMs, willRetry, message: rateLimitMsg,
+          lastBlock: state?.lastBlock ?? null, head: knownHead,
+        });
+        if (!willRetry) return { ok: false };
         retried += 1;
-        await sleep(Math.min(maxBackoffMs, backoffMs * 2 ** attempt));
+        await sleep(waitMs);
       }
     }
   };
@@ -236,6 +263,7 @@ export async function scanPayLink(
     }
     head = toBlock(h.v as string, "eth_blockNumber");
   }
+  knownHead = head;
 
   const start = opts.fromBlock != null ? toBlock(opts.fromBlock, "fromBlock") : payLinkScanStart(cfg, head, opts.days);
   const restart = opts.fromBlock != null || (opts.days != null);
