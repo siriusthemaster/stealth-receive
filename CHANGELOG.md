@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.1 (2026-12-11)
+
 Added
 
 * `scanPayLink` option `onRateLimit` (type `ScanPayLinkRateLimit`): called before every backoff pause with the method, attempt, pause, whether it will retry, the RPC message, the last block fully read and the head. With `onProgress` (per page, checked up to block n of head) a wallet can show scan status instead of silence while a public RPC rate limits.
