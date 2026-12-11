@@ -19,6 +19,8 @@ import {
   publicKeyToAddress,
   scanPayLink,
   type PayLinkLogFilter,
+  type ScanPayLinkProgress,
+  type ScanPayLinkRateLimit,
   type RpcLog,
 } from "../src/index.ts";
 
@@ -190,6 +192,57 @@ test("rate limit that outlasts the retries returns the progress (stoppedBy rateL
   assert.equal(r2.done, true);
   assert.deepEqual(ok.getLogsCalls(), pages.slice(2));
   assert.equal(r2.payments.length, 2);
+});
+
+test("scan status for a wallet UI: onProgress says 'checked up to block n of head', onRateLimit fires before each pause", async () => {
+  const f = baseFixture();
+  let getLogs = 0;
+  const m = mockRpc(f.head, f.logs, (method) => {
+    if (method === "eth_getLogs" && ++getLogs === 3) throw new Error("RPC eth_getLogs: HTTP 429");
+  });
+  const events: Array<["progress", ScanPayLinkProgress] | ["limit", ScanPayLinkRateLimit]> = [];
+  const r = await scanPayLink(f.link, f.keys, m.rpc, {
+    backoffMs: 500,
+    sleep: noSleep,
+    onProgress: (p) => events.push(["progress", p]),
+    onRateLimit: (x) => events.push(["limit", x]),
+  });
+  assert.equal(r.done, true);
+  const pages = payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head });
+  // The rate limit comes after 2 finished pages and before the third, with the last block read so far.
+  assert.deepEqual(events.map((e) => e[0]), ["progress", "progress", "limit", ...pages.slice(2).map(() => "progress")]);
+  const lim = events[2]![1] as ScanPayLinkRateLimit;
+  assert.deepEqual(lim, {
+    method: "eth_getLogs", attempt: 1, waitMs: 500, willRetry: true, message: "RPC eth_getLogs: HTTP 429",
+    lastBlock: Number(BigInt(pages[1]!.toBlock)), head: f.head,
+  });
+  const prog = events.filter((e) => e[0] === "progress").map((e) => e[1] as ScanPayLinkProgress);
+  assert.equal(prog.at(-1)!.to, f.head);
+  assert.ok(prog.every((p) => p.head === f.head && p.to <= p.head));
+});
+
+test("onRateLimit: willRetry false on the last try, then stoppedBy rateLimit; a limit on eth_blockNumber has head null", async () => {
+  const f = baseFixture();
+  let getLogs = 0;
+  const m = mockRpc(f.head, f.logs, (method) => {
+    if (method === "eth_getLogs" && ++getLogs > 1) throw Object.assign(new Error("Too Many Requests"), { code: 429 });
+  });
+  const lims: ScanPayLinkRateLimit[] = [];
+  const r = await scanPayLink(f.link, f.keys, m.rpc, {
+    retries: 2, backoffMs: 1000, sleep: noSleep, onRateLimit: (x) => lims.push(x),
+  });
+  assert.equal(r.stoppedBy, "rateLimit");
+  assert.deepEqual(lims.map((x) => [x.attempt, x.waitMs, x.willRetry]), [[1, 1000, true], [2, 2000, true], [3, 0, false]]);
+  assert.ok(lims.every((x) => x.lastBlock === r.state.lastBlock && x.head === f.head));
+
+  let first = true;
+  const m2 = mockRpc(f.head, f.logs, (method) => {
+    if (method === "eth_blockNumber" && first) { first = false; throw new Error("HTTP 429"); }
+  });
+  const lims2: ScanPayLinkRateLimit[] = [];
+  const r2 = await scanPayLink(f.link, f.keys, m2.rpc, { sleep: noSleep, backoffMs: 10, onRateLimit: (x) => lims2.push(x) });
+  assert.equal(r2.done, true);
+  assert.deepEqual(lims2, [{ method: "eth_blockNumber", attempt: 1, waitMs: 10, willRetry: true, message: "HTTP 429", lastBlock: null, head: null }]);
 });
 
 test("default RPC is the chain's public RPC through httpRpc; HTTP 429 from fetch backs off", async () => {

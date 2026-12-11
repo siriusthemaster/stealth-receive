@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Added
+
+* `scanPayLink` option `onRateLimit` (type `ScanPayLinkRateLimit`): called before every backoff pause with the method, attempt, pause, whether it will retry, the RPC message, the last block fully read and the head. With `onProgress` (per page, checked up to block n of head) a wallet can show scan status instead of silence while a public RPC rate limits.
+
 Fixed
 
 * `scanAnnouncements` (scheme 1) returns a replayed ERC-5564 Announcement once. The Announcer is permissionless, so anyone can re-emit a payment's announcement, and overlapping `eth_getLogs` pages can return one log twice; before, each matching log became one payment, so a wallet summing the result overstated what it received. Deduplicated by stealth address, as the scheme 3 scanners already do (bug bounty report of 8 Dec 2026).
