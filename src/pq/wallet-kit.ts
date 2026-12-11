@@ -26,6 +26,8 @@ import { honestPqLabel, type PqReceiveLabel } from './receive-flow.js';
 import {
   KEY_DERIVATION_MESSAGE,
   createPqReceiver,
+  generatePqKeys,
+  legacyMasterKeyFromSignature,
   masterKeyFromSignature,
   type PqLog,
   type PqKeys,
@@ -126,7 +128,11 @@ export type StealthWalletKit = {
   /** The message the wallet asks the user to sign to derive the stealth keys. Same message every time. */
   keyRequest(): { message: string };
   /** Derive the keys from the user's signature and open the receiver. Returns what the UI shows and the one-time registration tx. */
-  unlock(signature: string, opts?: { classicKeys?: ClassicKeyInput }): KitUnlock;
+  /**
+   * `registeredMetaAddress`: the scheme 3 meta-address already on chain for this user, if known. When the signature
+   * is high-S and only the pre-8441-01 (legacy) derivation matches it, the legacy keys are opened instead.
+   */
+  unlock(signature: string, opts?: { classicKeys?: ClassicKeyInput; registeredMetaAddress?: string }): KitUnlock;
   /** Scan new blocks for payments, resume from the stored cursor, store and return what is new. */
   sync(opts?: { toBlock?: number }): Promise<SyncResult>;
   /** Every payment found so far, from storage. */
@@ -193,13 +199,21 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
     },
     keyRequest: () => ({ message: KEY_DERIVATION_MESSAGE }),
     unlock(signature, o = {}) {
-      const keys = generateHybridKeys({ signature, classic: withClassic ? o.classicKeys : false });
+      // 8441-01: keys come from the low-S form; a user registered with SDK <= 0.5.x from a high-S signature keeps
+      // the legacy twin, used only when it is what the registry holds
+      let derivedMaster = masterKeyFromSignature(signature);
+      const legacy = legacyMasterKeyFromSignature(signature);
+      const want = o.registeredMetaAddress?.toLowerCase();
+      if (legacy !== null && want !== undefined && generatePqKeys({ master: derivedMaster }).metaAddress.toLowerCase() !== want) {
+        if (generatePqKeys({ master: legacy }).metaAddress.toLowerCase() === want) derivedMaster = legacy;
+      }
+      const keys = generateHybridKeys({ master: derivedMaster, classic: withClassic ? o.classicKeys : false });
       const pq = keys.pq as PqKeys;
 
       receiver?.close();
       master?.fill(0);
       receiver = createPqReceiver(pq);
-      master = masterKeyFromSignature(signature);
+      master = derivedMaster;
       classic = withClassic ? keys.classic : null;
 
       const registerTxs = buildHybridRegistration({

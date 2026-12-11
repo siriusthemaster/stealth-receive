@@ -36,6 +36,7 @@ import {
   masterKeyFromSignature,
   preparePqPayment,
   resolveCommittedMetaAddress,
+  safeLogNumber,
   scanPqLogs,
   type PqKeys,
   type PqLog,
@@ -182,7 +183,20 @@ export type HybridScanKeys = {
 
 export type HybridLog = PqLog;
 
-const toNum = (v: string | number | undefined): number | null => (v === undefined ? null : Number(BigInt(v)));
+/** Amount from a scheme 1 hit as bigint, or null when absent or not a non-negative integer (never throws). */
+function safeAmount(v: unknown): bigint | null {
+  if (v === null || v === undefined) return null;
+  try {
+    if (typeof v === 'bigint') return v >= 0n ? v : null;
+    if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? BigInt(v) : null;
+    if (typeof v === 'string' && /^(0x[0-9a-fA-F]+|[0-9]+)$/.test(v.trim())) return BigInt(v.trim());
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+const toNum = (v: string | number | undefined): number | null => safeLogNumber(v); // 8441-01: never throws
 
 /**
  * Find the payments in a list of Announcer logs under both schemes. Each log is read only under the scheme it
@@ -228,7 +242,7 @@ export function scanHybridLogs(logs: Iterable<HybridLog>, keys: HybridScanKeys, 
       const payment: HybridPayment = {
         schemeId: 1,
         stealthAddress: hit.stealthAddress as Hex,
-        amountWei: hit.amount === null ? null : BigInt(hit.amount),
+        amountWei: safeAmount(hit.amount),
         blockNumber: toNum(log.blockNumber),
         transactionHash: log.transactionHash ?? null,
         logIndex: toNum(log.logIndex),

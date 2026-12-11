@@ -1,3 +1,4 @@
+import { safeLogNumber } from "./lognum.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { ANNOUNCEMENT_TOPIC, SCHEME_ID } from "./constants.js";
 import { spendPrivateKeyFrom } from "./derive.js";
@@ -111,9 +112,9 @@ export function parseAnnouncementLog(log: RpcLog): ParsedAnnouncement | null {
       viewTag,
       token,
       amount,
-      blockNumber: log.blockNumber != null ? Number(BigInt(log.blockNumber)) : null,
+      blockNumber: safeLogNumber(log.blockNumber),
       txHash: log.transactionHash ?? null,
-      logIndex: log.logIndex != null ? Number(BigInt(log.logIndex)) : null,
+      logIndex: safeLogNumber(log.logIndex),
     };
   } catch {
     return null;

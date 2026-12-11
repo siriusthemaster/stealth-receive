@@ -10,7 +10,9 @@ import { assertCommitmentMatches, fetchCommittedBytes, readCommitment, type Rpc 
 import { bytesToBigInt, bytesEqual, fromHex, toHex, utf8ToBytes, type Hex } from './bytes.js';
 import { ANNOUNCEMENT_TOPIC, decodeAnnouncementLog, encodeAnnounce, nativeTransferMetadata } from './contracts.js';
 import { ANNOUNCER, SCHEME_ID } from './constants.js';
-import { publicKeyOf } from './curve.js';
+import { CURVE_ORDER, publicKeyOf } from './curve.js';
+import { safeLogNumber } from '../lognum.js';
+export { safeLogNumber };
 import { deriveKeys } from './derive.js';
 import { StealthError } from './errors.js';
 import { generateRandomKeys } from './keys.js';
@@ -45,21 +47,67 @@ export const KEY_DERIVATION_MESSAGE =
 
 const SIGNATURE_SALT = 'ephmoney/stealth-receive/pq-master/v1';
 
-/**
- * A 32-byte keygen master from a 65-byte ECDSA signature (`r || s || v`) over
- * {@link KEY_DERIVATION_MESSAGE}: `HKDF-SHA256(ikm = r || s, salt, info, 32)`. `v` is ignored, so
- * `0/1` and `27/28` encodings agree. The wallet must sign deterministically (RFC 6979, as most
- * EOA wallets do), or the keys cannot be re-derived: when in doubt store the master instead.
- * Treat the signature as a secret. This is an SDK convention, not part of ERC-8441.
- */
-export function masterKeyFromSignature(signature: Bytes): Uint8Array {
+const HALF_N = CURVE_ORDER >> 1n;
+
+function hkdfMaster(rs: Uint8Array): Uint8Array {
+  return hkdf(sha256, rs, utf8ToBytes(SIGNATURE_SALT), utf8ToBytes('pq-stealth-master'), 32);
+}
+
+/** Split and check `r || s || v`: 65 bytes, `1 <= r, s <= n - 1` (8441-01). */
+function signatureScalars(signature: Bytes): { r: bigint; s: bigint; rs: Uint8Array } {
   const sig = bytesOf(signature, 'signature');
 
   if (sig.length !== 65) {
     throw new StealthError('invalid-length', 'signature must be 65 bytes (r || s || v)');
   }
 
-  return hkdf(sha256, sig.slice(0, 64), utf8ToBytes(SIGNATURE_SALT), utf8ToBytes('pq-stealth-master'), 32);
+  const r = bytesToBigInt(sig.slice(0, 32));
+  const s = bytesToBigInt(sig.slice(32, 64));
+
+  if (r < 1n || r >= CURVE_ORDER || s < 1n || s >= CURVE_ORDER) {
+    throw new StealthError('invalid-scalar', 'signature r and s must be in [1, n - 1]');
+  }
+
+  return { r, s, rs: sig.slice(0, 64) };
+}
+
+function scalar32(x: bigint): Uint8Array {
+  return fromHex(`0x${x.toString(16).padStart(64, '0')}`);
+}
+
+/**
+ * A 32-byte keygen master from a 65-byte ECDSA signature (`r || s || v`) over
+ * {@link KEY_DERIVATION_MESSAGE}: `HKDF-SHA256(ikm = r || low_s, salt, info, 32)`. `v` is ignored, so
+ * `0/1` and `27/28` encodings agree, and `s` is normalized to low-S (`s > n/2` becomes `n - s`), so the two
+ * malleable forms of one signature give the same keys (bug bounty 8441-01). `r` and `s` must be in `[1, n - 1]`.
+ * For a low-S signature (what RFC 6979 wallets return) the result is unchanged from 0.5.x. The wallet must sign
+ * deterministically, or the keys cannot be re-derived: when in doubt store the master instead.
+ * Treat the signature as a secret. This is an SDK convention, not part of ERC-8441.
+ */
+export function masterKeyFromSignature(signature: Bytes): Uint8Array {
+  const { r, s } = signatureScalars(signature);
+  const low = s > HALF_N ? CURVE_ORDER - s : s;
+  const ikm = new Uint8Array(64);
+  ikm.set(scalar32(r), 0);
+  ikm.set(scalar32(low), 32);
+  return hkdfMaster(ikm);
+}
+
+/**
+ * The master SDK 0.5.x and earlier derived from a high-S signature (raw `r || s`, before 8441-01), or `null` when
+ * the signature is low-S and both derivations agree. Use it only to find keys a user already registered with an
+ * older version: derive with {@link masterKeyFromSignature} first, and fall back to this when the meta-address
+ * on chain does not match. See {@link masterKeyCandidatesFromSignature}.
+ */
+export function legacyMasterKeyFromSignature(signature: Bytes): Uint8Array | null {
+  const { s, rs } = signatureScalars(signature);
+  return s > HALF_N ? hkdfMaster(rs) : null;
+}
+
+/** The normalized master first, then the legacy twin when it differs (high-S input). */
+export function masterKeyCandidatesFromSignature(signature: Bytes): Uint8Array[] {
+  const legacy = legacyMasterKeyFromSignature(signature);
+  return legacy === null ? [masterKeyFromSignature(signature)] : [masterKeyFromSignature(signature), legacy];
 }
 
 export type PqKeys = {
@@ -281,13 +329,12 @@ export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | (Scanner & 
 
     seen.add(match.stealthAddress);
 
-    const num = (v: string | number | undefined): number | null => (v === undefined ? null : Number(BigInt(v)));
     const payment: PqPayment = {
       stealthAddress: match.stealthAddress,
       amountWei: ethAmount(decoded.metadata),
-      blockNumber: num(log.blockNumber),
+      blockNumber: safeLogNumber(log.blockNumber),
       transactionHash: log.transactionHash ?? null,
-      logIndex: num(log.logIndex),
+      logIndex: safeLogNumber(log.logIndex),
     };
 
     if (receiver !== null) {
