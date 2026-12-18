@@ -31,7 +31,7 @@ Required checks for every task: `npm run typecheck && npm run test:offline && np
 
 ## T3: Malformed ephemeralPubKey and metadata in the scheme 3 scanners
 
-- Status: open
+- Status: in progress (PR #33)
 - Why: the conformance suite requires that scheme 3 `scan` returns a skip and never throws on malformed input (cases S01, S02). The scheme 1 path is covered by T1; the scheme 3 batch scanners (`scanPqLogs`, `scanHybridLogs` in `src/pq/`) should get the same explicit negative fixture so a regression is caught.
 - Do: first check the current behaviour. Add `test/pq/negative-ephemeral-scheme3.test.ts` with malformed `ephemeralPubKey` values (wrong length, invalid `epk` point, truncated ML-KEM ciphertext, odd-length hex, empty metadata) fed through the batch scanners as logs. If any input throws out of a batch scan, fix it so the log is skipped.
 - Acceptance criteria:
