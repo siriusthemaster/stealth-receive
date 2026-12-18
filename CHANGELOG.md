@@ -21,6 +21,10 @@ Fixed (stealth scanner, security)
 * Tests: three negative tests that fail on the old code (intersection of two reads, candidate order, stable fill) and one test for full pool use and padding.
 
 
+Fixed (pq scanner)
+
+* `scanAnnouncement` and `scanAnnouncements` (`/pq`) skip an announcement object with no `metadata` field, like empty metadata (PR #40). Before, a plain JavaScript caller got a TypeError and one such item stopped the batch. The same change is prepared for erc8441-ts.
+
 Changed (stealth scanner)
 
 * `readBalancesWithDecoys`: the default decoy shuffle now uses `crypto.getRandomValues` (new export `secureRandom`) instead of `Math.random`, so the position of the real address among decoys cannot be predicted. The `random` option still overrides it for tests.
