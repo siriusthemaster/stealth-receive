@@ -32,6 +32,8 @@ export type AnnouncementFields = {
   ephemeralPubKey: Uint8Array;
   /** The view tag first, then optional ERC-5564 token metadata. */
   metadata: Uint8Array;
+  /** The `caller` topic of the log, when known. Kept per match so a wallet can see who announced. */
+  caller?: string | Uint8Array;
 };
 
 export type Match = {

@@ -23,7 +23,7 @@ export type { AnnouncementFields, Match, Scanner } from './scanner.js';
 export { createReceiver } from './receiver.js';
 export type { Receiver, ReceiverKeys } from './receiver.js';
 export { createScannerSet, scanLog, selectSuite } from './selection.js';
-export type { LogMatch, RegistryEntries, ScannerSet, SuiteChoice } from './selection.js';
+export type { LogMatch, ObservedAnnouncement, RegistryEntries, ScannerSet, SuiteChoice } from './selection.js';
 export {
   ANNOUNCEMENT_TOPIC,
   decodeAnnouncementLog,

@@ -1,6 +1,8 @@
+import { toHex, type Hex } from './bytes.js';
+import { checksumAddress } from './curve.js';
 import { StealthError } from './errors.js';
 import { decodeMetaAddress } from './meta.js';
-import { normalizeSchemeId, scanAnnouncement, type AnnouncementFields, type Match, type Scanner } from './scanner.js';
+import { addressBytes, normalizeSchemeId, scanAnnouncement, type AnnouncementFields, type Match, type Scanner } from './scanner.js';
 import { SCHEME_3, type HybridSuite } from './suite.js';
 
 /**
@@ -68,13 +70,37 @@ export function createScannerSet(scanners: readonly Scanner[]): ScannerSet {
   return set;
 }
 
+/** One announcement seen for a matched address: its metadata, and its caller when the log carried one. */
+export type ObservedAnnouncement = { metadata: Uint8Array; caller?: Hex };
+
 export type LogMatch = {
   /** The `schemeId` the announcement carried, which picked the scanner. */
   schemeId: number;
   match: Match;
-  /** The announcement's `metadata`: view tag, then optional ERC-5564 token metadata. */
+  /**
+   * The `metadata` of the FIRST announcement seen for this address: view tag, then optional
+   * ERC-5564 token metadata. It is unauthenticated, so it is not proof of an amount or a token.
+   */
   metadata: Uint8Array;
+  /**
+   * Every distinct (metadata, caller) pair seen for this address in log order, the first one
+   * included. Anyone can copy a pending announcement, keep the epk, address and view tag, and land
+   * first with other metadata (ERC-8441 section 3: metadata is unauthenticated).
+   */
+  announcements: ObservedAnnouncement[];
+  /** True when more than one distinct metadata was seen for this address. Show no amount from metadata then. */
+  metadataConflict: boolean;
 };
+
+function callerOf(caller: string | Uint8Array | undefined): Hex | undefined {
+  if (caller === undefined) {
+    return undefined;
+  }
+
+  const bytes = addressBytes(caller);
+
+  return bytes === null ? undefined : checksumAddress(bytes);
+}
 
 /**
  * Scan announcements (for example from `decodeAnnouncementLog`) with a scanner set. Each
@@ -83,7 +109,8 @@ export type LogMatch = {
  * back in log order, deduplicated per `schemeId` and stealth address.
  */
 export function scanLog(set: ScannerSet, announcements: Iterable<AnnouncementFields>): LogMatch[] {
-  const seen = new Set<string>();
+  // Per address: the entry, its first metadata as hex, and the (metadata, caller) pairs already listed.
+  const seen = new Map<string, { entry: LogMatch; first: string; pairs: Set<string> }>();
   const out: LogMatch[] = [];
 
   for (const announcement of announcements) {
@@ -101,11 +128,24 @@ export function scanLog(set: ScannerSet, announcements: Iterable<AnnouncementFie
       continue;
     }
 
+    const caller = callerOf(announcement.caller);
+    // Not .slice(): on a Node Buffer that is a view of the caller's memory, not a copy.
+    const metadata = Uint8Array.from(announcement.metadata);
+    const observed: ObservedAnnouncement = caller === undefined ? { metadata } : { metadata, caller };
     const key = `${id}:${match.stealthAddress}`;
+    const metadataHex = toHex(metadata);
+    const pair = `${metadataHex}:${caller ?? ''}`;
+    const known = seen.get(key);
 
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push({ schemeId: id, match, metadata: announcement.metadata.slice() });
+    if (known === undefined) {
+      const entry: LogMatch = { schemeId: id, match, metadata: Uint8Array.from(metadata), announcements: [observed], metadataConflict: false };
+
+      seen.set(key, { entry, first: metadataHex, pairs: new Set([pair]) });
+      out.push(entry);
+    } else if (!known.pairs.has(pair)) {
+      known.pairs.add(pair);
+      known.entry.announcements.push(observed);
+      known.entry.metadataConflict ||= metadataHex !== known.first;
     }
   }
 
