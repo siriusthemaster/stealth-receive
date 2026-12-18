@@ -41,6 +41,9 @@ Docs and release
 * Reproducible release: `scripts/release-reproducible.sh` builds from an exact commit and writes COMMIT and SHA256SUMS, described in docs/REPRODUCIBLE-RELEASE.md (PR #18).
 * README: "Try to break it" section, security reports for public credit only (PR #20).
 * RELEASES.md: the sha256 of every published npm tarball, linked from the README (PR #21).
+* RELEASES.md: the source commit of every published version next to its tarball sha256 (PR #28).
+* README: "Develop locally" starts from a clone and `npm ci`, not from one machine's path (PR #32).
+* SOUNDNESS.md: R1 names the zero-key case (`deriveStealthKey` returns `null`, `stealthKeyFor` refuses) and its tests (PR #38).
 
 ## 0.5.2 (2026-12-15)
 
