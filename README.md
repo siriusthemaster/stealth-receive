@@ -354,8 +354,9 @@ Notes:
 ## Develop locally
 
 ```bash
-cd /workspace/ephemeral-stealth-sdk
-npm install
+git clone https://github.com/siriusthemaster/stealth-receive
+cd stealth-receive
+npm ci
 npm run typecheck
 npm test            # includes a read-only roundtrip against Sepolia, SKIP_LIVE=1 to skip
 npm run build

@@ -20,7 +20,7 @@ Required checks for every task: `npm run typecheck && npm run test:offline && np
 
 ## T2: Fix the local path in the README "Develop locally" section
 
-- Status: open
+- Status: in progress (PR #32)
 - Why: README.md "Develop locally" starts with `cd /workspace/ephemeral-stealth-sdk`, a path on one machine. An outside contributor cannot run it.
 - Do: replace it with `git clone https://github.com/siriusthemaster/stealth-receive && cd stealth-receive` (or just `npm ci` inside the clone). Keep the rest of the block.
 - Acceptance criteria:
