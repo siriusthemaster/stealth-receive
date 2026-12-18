@@ -52,7 +52,7 @@ Required checks for every task: `npm run typecheck && npm run test:offline && np
 
 ## T5: Update PUBLISH_ON_MAC.md to the current package version
 
-- Status: open
+- Status: in progress (PR #35)
 - Why: `PUBLISH_ON_MAC.md` is titled "Publish @ephmoney/stealth-receive 0.2.0" and expects `npm view` to return 0.2.0, while `package.json` is 0.5.1 and npm already serves 0.5.1. Following it literally would be confusing.
 - Do: rewrite the note so it names no fixed old version: pack with `npm pack`, publish the tarball of the version in `package.json`, and check `npm view @ephmoney/stealth-receive version` equals that version. Do not publish anything.
 - Acceptance criteria:
