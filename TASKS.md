@@ -42,7 +42,7 @@ Required checks for every task: `npm run typecheck && npm run test:offline && np
 
 ## T4: CHANGELOG entry for changes merged after 0.5.1
 
-- Status: open
+- Status: in progress (PR #34)
 - Why: `CHANGELOG.md` has an empty "Unreleased" section, while later merges changed docs (SOUNDNESS.md in PR #6, the Measured gas table in PR #9) and CI (PR #8). Readers cannot see what changed since 0.5.1.
 - Do: list the user-visible changes since 0.5.1 under "Unreleased", from `git log` since the 0.5.1 commit. Do not bump the version.
 - Acceptance criteria:
