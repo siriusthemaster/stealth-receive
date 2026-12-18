@@ -72,7 +72,7 @@ Changed
 
 Honesty: scheme 3 protects discovery. Spending from a one-time address stays ECDSA, and scheme 1 payments keep classical-only discovery privacy.
 
-## 0.4.0
+## 0.4.0 (2026-12-08)
 
 Additive release. Every 0.3.0 export is unchanged.
 
@@ -84,7 +84,7 @@ Added
 * `selectPqVerifier`, `localPqVerifier`, `precompilePqVerifier`, `DEFAULT_PQ_VERIFIER_FLAGS` (`/pq`): PQ signature verification behind one interface, ready for a post-fork precompile (EIP-8288 / leanPCS), feature flag `eip8288Precompile` off by default, falls back to the current JavaScript path, cross-checks while the fork is a draft.
 * `readPqAccountFacts`, `labelPqAccount`, `PQ_ACCOUNT_INTERFACE_ID` (`/pq`): the Account Facts tracker procedure, same code as erc8441-ts. Tests replay anvil answers recorded against 7702-receive's PrivateReceive7702.
 
-## 0.3.0
+## 0.3.0 (2026-12-07)
 
 Additive release. Every 0.2.0 export is unchanged.
 
@@ -101,7 +101,7 @@ Fixed
 
 * Test: the "wrong view tag" check used a fixed `0x00` tag and failed in 1 of 256 runs, when the random payment's real tag was `0x00`. It now uses a tag that always differs.
 
-## 0.2.0
+## 0.2.0 (2026-12-04)
 
 Additive release. Every 0.1.0 export is unchanged.
 
@@ -117,6 +117,6 @@ Changed
 * New runtime dependency `@noble/post-quantum`, loaded only by the `/pq` entry. `/pq` needs Node 20.19 or newer; the main entry still supports Node 18.
 * `files` now ships `CHANGELOG.md`.
 
-## 0.1.0
+## 0.1.0 (2026-12-01)
 
 * ERC-5564 scheme 1 and ERC-6538 stealth receiving: keys, meta-address, derive, announce, scan.
