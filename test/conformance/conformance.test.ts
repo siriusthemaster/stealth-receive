@@ -12,6 +12,8 @@ import { adapter as plain } from './kohaku-adapter.js';
  * tests are skipped and say so.
  */
 const dir = resolve(process.env.ERC8441_TS_DIR ?? '../erc8441-ts');
+// Named in the skip message: the default is resolved from the working directory, so the result depends on where the tests run.
+const where = `${dir} (${process.env.ERC8441_TS_DIR ? 'ERC8441_TS_DIR' : 'default ../erc8441-ts from the working directory'})`;
 const have = existsSync(resolve(dir, 'conformance/cases.ts'));
 
 describe.skipIf(!have)('ERC-8441 conformance suite (erc8441-ts), 19 cases', () => {
@@ -31,8 +33,9 @@ describe.skipIf(!have)('ERC-8441 conformance suite (erc8441-ts), 19 cases', () =
   }
 });
 
-describe.runIf(!have)('ERC-8441 conformance suite (erc8441-ts)', () => {
-  it('is skipped: erc8441-ts is not checked out (set ERC8441_TS_DIR)', () => {
+// Registered only when the checkout is missing, so a run with it reports no skipped placeholder (A-278).
+if (!have) describe('ERC-8441 conformance suite (erc8441-ts)', () => {
+  it(`is skipped: no erc8441-ts checkout at ${where}; set ERC8441_TS_DIR`, () => {
     expect(have).toBe(false);
   });
 });

@@ -268,7 +268,7 @@ const found = scanHybridLogs(logs, { pq: createPqReceiver(keys.pq), classic: key
 
 `createStealthWalletKit` is hybrid by default: `unlock` returns both meta-addresses and `registerTxs` (scheme 1 then scheme 3), `sync` scans both schemes in one filter, `prepareSweep` re-derives the key for either scheme, `prepareSend` follows the meta-address length, `prepareSendTo({ registrant })` reads the registry, and `migrate()` is the one-call migration. Pass `schemes: [3]` for scheme 3 only. `unlock(signature, { classicKeys })` keeps an existing user's scheme 1 keys.
 
-Not changed: the scheme 3 byte-level API, which passes the [erc8441-ts conformance suite](https://github.com/siriusthemaster/erc8441-ts/tree/main/conformance) 19/19. `test/conformance` runs the suite against both the byte API and the hybrid scan path when erc8441-ts is checked out next to this repo (or `ERC8441_TS_DIR` points at it).
+Not changed: the scheme 3 byte-level API, which passes the [erc8441-ts conformance suite](https://github.com/siriusthemaster/erc8441-ts/tree/main/conformance) 19/19. `test/conformance` runs the suite against both the byte API and the hybrid scan path when erc8441-ts is checked out next to this repo (or `ERC8441_TS_DIR` points at it). Without `ERC8441_TS_DIR` the tests look in `../erc8441-ts` relative to the directory the tests run from, so the number of skipped tests depends on the checkout location; each skip message names the directory it looked in. `test/conformance/erc8441-main.test.ts` also needs `npm run build` in that checkout (it reads `dist/`).
 
 ## Wallet kit: ERC-8441 receive in one day (0.4.0)
 
