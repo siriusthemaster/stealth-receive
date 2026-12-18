@@ -12,6 +12,9 @@ import {
   erc20TransferMetadata,
   nativeTransferMetadata,
 } from '../../src/pq/contracts.js';
+import { StealthError } from '../../src/pq/errors.js';
+import { generateKeys } from '../../src/pq/keys.js';
+import { generateStealthAddress } from '../../src/pq/sender.js';
 import { abiOracle, b, rustPayment } from './vectors.js';
 
 describe('calldata matches an independent encoder (viem, see tests/vectors/abi-oracle.json)', () => {
@@ -94,5 +97,34 @@ describe('ERC-5564 token metadata', () => {
     expect(metadata.length).toBe(57);
     expect(toHex(metadata.slice(0, 5))).toBe('0xaba9059cbb');
     expect(toHex(metadata.slice(5, 25))).toBe('0xdac17f958d2ee523a2206206994597c13d831ec7');
+  });
+});
+
+describe('encodeAnnounce refuses calls that scanners would skip (same checks as erc8441-ts main)', () => {
+  const keys = generateKeys(Uint8Array.from({ length: 128 }, (_, i) => (i * 7 + 3) & 0xff));
+  const p = generateStealthAddress(keys.metaAddress, { ephemeralSecretKey: new Uint8Array(32).fill(2), encapsulationRandomness: new Uint8Array(32).fill(3) });
+  const call = { schemeId: 3, stealthAddress: p.stealthAddress, ephemeralPubKey: p.ephemeralPubKey, metadata: Uint8Array.of(p.viewTag) };
+  const code = (f: () => unknown) => {
+    try {
+      f();
+
+      return 'ok';
+    } catch (error) {
+      return (error as StealthError).code;
+    }
+  };
+
+  it('a valid scheme 3 call encodes', () => {
+    expect(encodeAnnounce(call)).toMatch(/^0x/);
+  });
+
+  it('empty metadata, a 1120-byte ephemeralPubKey, a bad epk point and a negative schemeId are refused', () => {
+    const badPoint = Uint8Array.from(p.ephemeralPubKey);
+
+    badPoint[0] = 0x05;
+    expect(code(() => encodeAnnounce({ ...call, metadata: new Uint8Array(0) }))).toBe('invalid-length');
+    expect(code(() => encodeAnnounce({ ...call, ephemeralPubKey: p.ephemeralPubKey.slice(0, 1120) }))).toBe('invalid-length');
+    expect(code(() => encodeAnnounce({ ...call, ephemeralPubKey: badPoint }))).toBe('invalid-point');
+    expect(code(() => encodeAnnounce({ ...call, schemeId: -1 }))).toBe('invalid-suite');
   });
 });

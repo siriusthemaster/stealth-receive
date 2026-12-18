@@ -8,8 +8,11 @@ Changed (breaking)
 
 * PQ verifier defaults to 160-bit capable parameter sets, following [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775). `localPqVerifier`, `selectPqVerifier()` and `precompilePqVerifier()` now accept ML-DSA-65 (FIPS 204 category 3) and SLH-DSA-SHA2-192s (FIPS 205 category 3) and throw `PqBelow160Error` for ML-DSA-44 and SLH-DSA-SHA2-128s. Pass `allowBelow160: true` (or use `legacyLocalPqVerifier`) to keep verifying keys made before the move. A precompile path refuses a below-160 scheme before any RPC call.
 
+* `encodeAnnounce` (`/pq`) now refuses what scanners would skip, as erc8441-ts main does (its PR 31): empty `metadata` (`invalid-length`), an `ephemeralPubKey` of the wrong length for a registered hybrid suite (`invalid-length`) or with an invalid first 33 bytes (`invalid-point`), and a `schemeId` that is not a non-negative safe integer (`invalid-suite`). Before, it encoded them, and the recipient's scanner then skipped the announcement.
+
 Added
 
+* `test/conformance/erc8441-main.test.ts`: byte-for-byte cross-check of `src/pq` against a built erc8441-ts checkout (`ERC8441_TS_DIR`, `npm run build` there) on 24 seeded cases (keygen, send, scan in both directions, one-time key, `deriveKeys`) plus calldata and the new `encodeAnnounce` refusals. Skipped without the checkout, so offline CI is unchanged.
 * `PqSignatureScheme` gains `'ML-DSA-65'` and `'SLH-DSA-SHA2-192s'`. `createLocalPqVerifier({ allowBelow160 })`, `legacyLocalPqVerifier`, `PQ_SCHEME_SECURITY` (classical bits, NIST category, meets160), `DEFAULT_PQ_SCHEMES`, `PqBelow160Error`, type `PqSecurityOptions`.
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
