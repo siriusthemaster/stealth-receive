@@ -9,6 +9,7 @@ Changed (breaking)
 * PQ verifier defaults to 160-bit capable parameter sets, following [Magicians 30775](https://ethereum-magicians.org/t/why-160-bits-should-be-ethereums-long-term-security-level/30775). `localPqVerifier`, `selectPqVerifier()` and `precompilePqVerifier()` now accept ML-DSA-65 (FIPS 204 category 3) and SLH-DSA-SHA2-192s (FIPS 205 category 3) and throw `PqBelow160Error` for ML-DSA-44 and SLH-DSA-SHA2-128s. Pass `allowBelow160: true` (or use `legacyLocalPqVerifier`) to keep verifying keys made before the move. A precompile path refuses a below-160 scheme before any RPC call.
 
 * `encodeAnnounce` (`/pq`) now refuses what scanners would skip, as erc8441-ts main does (its PR 31): empty `metadata` (`invalid-length`), an `ephemeralPubKey` of the wrong length for a registered hybrid suite (`invalid-length`) or with an invalid first 33 bytes (`invalid-point`), and a `schemeId` that is not a non-negative safe integer (`invalid-suite`). Before, it encoded them, and the recipient's scanner then skipped the announcement.
+* `scanAnnouncement`, `scanAnnouncements` and `scanLog` (`/pq`) skip an announcement whose `schemeId` is not a uint256, as erc8441-ts main does: a fraction, NaN or Infinity (before: `BigInt()` threw a `RangeError` and stopped the whole batch), and a string such as `"0x3"` or `"3"` (before: scanned as 3; the type is `number | bigint`). Logs decoded from the chain always carry a bigint and are unaffected. New export `normalizeSchemeId`. Test: `test/pq/schemeid-normalize.test.ts`.
 
 Added
 
