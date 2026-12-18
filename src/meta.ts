@@ -93,8 +93,13 @@ export function viewTagFromSharedHash(s_h: Uint8Array | string): number {
 export function stealthPoint(PSpend: string, s_h: Uint8Array | string) {
   const spend = pointFromHex(PSpend);
   const scalar = typeof s_h === "string" ? parseHex(s_h) : s_h;
-  const offset = G.multiply(BigInt("0x" + bytesToHex(scalar)));
-  return spend.add(offset);
+  // Reduce mod n, as spendPrivateKeyFrom does, so the address always belongs to the derived key.
+  const s = BigInt("0x" + bytesToHex(scalar)) % secp256k1.CURVE.n;
+  if (s === 0n) throw new Error("stealth offset is zero mod n");
+  const P = spend.add(G.multiply(s));
+  // P = 0 is the same event as a zero stealth key (odds about 2^-256 for an honest shared secret).
+  if (P.equals(secp256k1.ProjectivePoint.ZERO)) throw new Error("stealth key would be zero");
+  return P;
 }
 
 export function stealthAddressFromSpendAndShared(PSpend: string, s_h: Uint8Array | string): string {

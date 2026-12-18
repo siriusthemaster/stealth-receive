@@ -14,6 +14,7 @@ Changed (breaking)
 * `deriveStealthKey` (`/pq`) returns `null` when `spending_sk + H(ss)` is 0 mod n, as erc8441-ts main does (its PR 18), instead of 32 zero bytes; `stealthKeyFor` then throws `no-valid-offset`. The address path already returned `null` at the point at infinity. Reaching this needs `H(ss)` to cancel the spending key, which an honest sender cannot arrange.
 * `decodeAnnouncementLog` (`/pq`) returns the emitting contract as `emitter` when the input log has an `address`, and takes `{ announcer }` to drop logs from any other contract (or without an `address`), as erc8441-ts main does (its PR 18). Any contract can emit the Announcement topic. Without the option nothing is dropped.
 * `generateStealthAddress` (`/pq`) returns `schemeId` (the suite that made it) and draws `esk` as 32 random bytes, redrawn until `0 < esk < n` (ERC-8441 section 2.4), instead of noble's `randomPrivateKey` (48-byte reduction), as erc8441-ts main does (its PR 18). Results with fixed randomness are unchanged.
+* Scheme 1: `stealthAddressFromSpendAndShared` (and so `deriveStealthAddress` and `scanAnnouncement`) reduces the shared hash mod n, as `spendPrivateKeyFrom` already did, so the address always belongs to the derived key; before, a hash at or above n threw `invalid scalar` (odds about 2^-128). A zero offset or a zero stealth key now throws "stealth key would be zero" (or "stealth offset is zero mod n"), and `spendPrivateKeyFrom` never returns 0 (odds about 2^-256). Tests: `test/scheme1-key-edges.test.ts`.
 
 Added
 

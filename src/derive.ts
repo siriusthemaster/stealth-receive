@@ -55,5 +55,6 @@ export function spendPrivateKeyFrom(pSpend: string, s_h: Uint8Array | string): s
   const ps = typeof pSpend === "string" ? parseHex(pSpend) : pSpend;
   const sh = typeof s_h === "string" ? parseHex(s_h) : s_h;
   const spendScalar = (BigInt("0x" + bytesToHex(ps)) + BigInt("0x" + bytesToHex(sh))) % secp256k1.CURVE.n;
+  if (spendScalar === 0n) throw new Error("stealth key would be zero");
   return "0x" + spendScalar.toString(16).padStart(64, "0");
 }
