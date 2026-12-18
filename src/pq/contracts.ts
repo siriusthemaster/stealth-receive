@@ -1,7 +1,7 @@
 import { keccak_256 } from '@noble/hashes/sha3';
 
 import { address, addressBytes20, bytes, decodeBytesAt, encodeCall, uint256 } from './abi.js';
-import { bigIntToBytes, bytesToBigInt, concatBytes, fromHex, toHex, utf8ToBytes, type Hex } from './bytes.js';
+import { bigIntToBytes, bytesEqual, bytesToBigInt, concatBytes, fromHex, toHex, utf8ToBytes, type Hex } from './bytes.js';
 import { checksumAddress, parseCompressedPoint } from './curve.js';
 import { POINT_LENGTH, SCHEME_ID } from './constants.js';
 import { StealthError } from './errors.js';
@@ -104,6 +104,8 @@ export function erc20TransferMetadata(tag: number, token: string | Uint8Array, a
 }
 
 export type AnnouncementLog = {
+  /** The contract that emitted the log, only when the input log carried `address`. */
+  emitter?: Hex;
   schemeId: bigint;
   stealthAddress: Hex;
   caller: Hex;
@@ -120,10 +122,24 @@ function topicAddress(topic: string): Hex | null {
 /**
  * Decode an `Announcement` log. `null` for any other event or a malformed log, so a log scan skips
  * it. This reads the log only: it does not check the scheme or the lengths (use `scanAnnouncement`).
+ *
+ * Any contract can emit an event with this topic, so a reader that does not filter by emitter will
+ * scan logs from contracts that are not the Announcer. Pass `{ announcer }` (for example
+ * `ANNOUNCER`) with the log's `address`: a log from another contract, or without an `address`,
+ * gives `null`. Without the option the log's `address` is still returned as `emitter` when present.
  */
-export function decodeAnnouncementLog(log: { topics: readonly string[]; data: string }): AnnouncementLog | null {
+export function decodeAnnouncementLog(
+  log: { topics: readonly string[]; data: string; address?: string },
+  options: { announcer?: string | Uint8Array } = {},
+): AnnouncementLog | null {
   try {
     if (log.topics.length !== 4 || log.topics[0]!.toLowerCase() !== ANNOUNCEMENT_TOPIC) {
+      return null;
+    }
+
+    const emitter = log.address === undefined ? undefined : addressBytes20(log.address);
+
+    if (options.announcer !== undefined && (emitter === undefined || !bytesEqual(emitter, addressBytes20(options.announcer)))) {
       return null;
     }
 
@@ -136,6 +152,7 @@ export function decodeAnnouncementLog(log: { topics: readonly string[]; data: st
     }
 
     return {
+      ...(emitter === undefined ? {} : { emitter: checksumAddress(emitter) }),
       schemeId: bytesToBigInt(fromHex(log.topics[1]!)),
       stealthAddress,
       caller,
