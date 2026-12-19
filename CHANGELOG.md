@@ -14,6 +14,10 @@ Added
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
 
+Fixed (pay links)
+
+* `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).
+
 Fixed (stealth scanner, security)
 
 * `readBalancesWithDecoys`: the decoys were the first `decoysPerAddress * real.length` candidates of the list, so two reads of different real addresses with the same candidate list sent identical decoys, and the set difference of the two reads was exactly the real addresses (intersection attack). Every candidate is now queried on every call, so the queried set is the candidate list plus the real addresses and does not depend on which real address is read, as long as the real addresses are in the list or are always read together. When there are fewer candidates than the minimum, the fill addresses are derived from the candidate list (SHA-256) instead of fresh random addresses, so repeated reads send the same fill. `decoysPerAddress` is now a minimum. An injected `randomAddress` that returns fresh addresses on each call brings the fill linkability back. Limit: a read of a real address that is not in the candidate list, when that address is not read every time, still adds a new address to the set. Affects npm 0.5.2 and GitHub `main` 0.6.0 (not published to npm). Reported by akuma, 16 Dec 2026.
