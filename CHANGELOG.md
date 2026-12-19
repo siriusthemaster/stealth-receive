@@ -38,7 +38,7 @@ Changed (stealth scanner)
 
 * `readBalancesWithDecoys`: the default decoy shuffle now uses `crypto.getRandomValues` (new export `secureRandom`) instead of `Math.random`, so the position of the real address among decoys cannot be predicted. The `random` option still overrides it for tests.
 
-## 0.5.2 (not yet published; tag v0.5.2)
+## 0.5.2 (2026-12-15)
 
 Fixed
 
