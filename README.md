@@ -262,7 +262,7 @@ const found = scanHybridLogs(logs, { pq: createPqReceiver(keys.pq), classic: key
 | --- | --- |
 | `generateHybridKeys({ signature or master, classic? })` | scheme 3 and scheme 1 keys from one secret (separate HKDF salts). `classic: { pSpend, pView }` keeps an existing user's scheme 1 keys, `classic: false` skips scheme 1 |
 | `buildHybridRegistration(...)` | scheme 1 `registerKeys`, then scheme 3 `registerKeys` (about 4.56M gas under Glamsterdam) or `commitKeys` (about 159k gas) with `commitmentsRegistry` |
-| `migrateToHybrid(provider, { registrant, signature })` | derives scheme 3 keys, reads the registry once, returns the registration. Idempotent. Warns when it would replace a different scheme 3 key |
+| `migrateToHybrid(provider, { registrant, signature })` | derives scheme 3 keys, reads the registry (and the commitments contract when `commitmentsRegistry` is set), returns the registration. Idempotent. Warns when it would replace a different scheme 3 key |
 | `resolveRecipient`, `prepareHybridPaymentTo` | read ERC-6538 (and optionally an ERC-8441 commitment), pick scheme 3 or fall back to scheme 1 and say why. A cleared or malformed scheme 3 entry never blocks payment. `null` when nothing usable is registered |
 | `prepareHybridPayment({ recipient })` | for a meta-address you were handed (pay link, QR): 1250 bytes is scheme 3, 66 bytes is scheme 1 |
 | `hybridAnnouncementLogFilter`, `scanHybridLogs` | one request and one pass for both schemes. A repeated announcement counts once per scheme. Each log is read only under the scheme it carries |

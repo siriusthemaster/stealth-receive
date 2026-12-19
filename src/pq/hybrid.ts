@@ -18,7 +18,7 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
 import { encodeRegisterKeys as encodeRegisterKeysClassic, preparePayment } from '../announce.js';
-import { buildCommitKeysTx, type Rpc } from '../commitments.js';
+import { buildCommitKeysTx, commitmentOfBytes, readCommitment, type Rpc } from '../commitments.js';
 import { ANNOUNCEMENT_TOPIC as TOPIC_1 } from '../constants.js';
 import { parseHex, toHex as toHex1 } from '../hex.js';
 import { encodeMetaAddress as encodeClassicMeta, parseMetaAddress, type StealthKeys } from '../meta.js';
@@ -511,17 +511,29 @@ export async function migrateToHybrid(
   const registry = opts.registry ?? REGISTRY;
   const gen = generatePqKeys({ signature: opts.signature, master: opts.master, index: opts.index });
   const { seed, ...pq } = gen;
-  const [e3, e1] = await Promise.all([readRegistryEntry(rpc, opts.registrant, 3, registry), readRegistryEntry(rpc, opts.registrant, 1, registry)]);
+  const [e3, e1, committed] = await Promise.all([
+    readRegistryEntry(rpc, opts.registrant, 3, registry),
+    readRegistryEntry(rpc, opts.registrant, 1, registry),
+    opts.commitmentsRegistry === undefined ? null : readCommitment(rpc, { registry: opts.commitmentsRegistry, registrant: opts.registrant, schemeId: 3 }),
+  ]);
   const classicMetaAddress = validClassic(e1);
-  const same = e3 !== null && toHex(e3).toLowerCase() === pq.metaAddress.toLowerCase();
-  const status: MigrationStatus = same ? 'already-registered' : e3 === null ? 'new' : 'replaces-existing';
+  const inRegistry = e3 !== null && toHex(e3).toLowerCase() === pq.metaAddress.toLowerCase();
+  const inCommitments = committed !== null && committed.toLowerCase() === commitmentOfBytes(pq.metaAddress).toLowerCase();
+  // Payers read ERC-6538 first and the commitment only when it has no usable scheme 3 entry (`resolveRecipient`),
+  // so a registry entry decides which key is live, even in commitments mode.
+  const same = opts.commitmentsRegistry === undefined || e3 !== null ? inRegistry : inCommitments;
+  const status: MigrationStatus = same ? 'already-registered' : e3 === null && committed === null ? 'new' : 'replaces-existing';
   const notes = [
     classicMetaAddress === null
       ? 'No scheme 1 entry found: only scheme 3 is registered. Payers without scheme 3 support cannot pay this account privately.'
       : 'Scheme 1 stays registered and scanned: payers without scheme 3 support still reach you, with classical-only discovery privacy.',
   ];
 
-  if (status === 'replaces-existing') notes.push('A different scheme 3 key is registered for this account. Sending these transactions replaces it, and payments made to the old key are found only if you keep scanning with the old keys.');
+  if (status === 'replaces-existing' && opts.commitmentsRegistry !== undefined && e3 !== null) {
+    notes.push('A different scheme 3 key is registered in ERC-6538 for this account. Payers read ERC-6538 before the commitment, so commitKeys does not replace it: clear it with registerKeys(3, 0x) from this account, or payers keep paying the old key.');
+  } else if (status === 'replaces-existing') {
+    notes.push('A different scheme 3 key is registered for this account. Sending these transactions replaces it, and payments made to the old key are found only if you keep scanning with the old keys.');
+  }
   if (opts.commitmentsRegistry !== undefined) notes.push('Scheme 3 is registered as an ERC-8441 commitment (commitKeys): payers need a resolver that reads commitments.');
 
   return {
