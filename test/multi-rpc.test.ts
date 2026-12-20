@@ -118,7 +118,7 @@ test("scanPayLink over two providers: one rate limits, the other lags, the payme
     return Number(BigInt(f.fromBlock)) <= blockNumber && blockNumber <= to ? [log] : [];
   };
   const rpc = multiRpc([serve(headA, true), serve(headB, false)]);
-  const r = await scanPayLink(link, keys, rpc, { sleep: () => Promise.resolve(), toBlock: undefined });
+  const r = await scanPayLink(link, keys, rpc, { maxPages: 100, sleep: () => Promise.resolve(), toBlock: undefined });
   assert.equal(r.done, true);
   assert.equal(r.state.lastBlock, headB, "the cursor stops at the lowest head, never past what every provider has");
   assert.equal(r.payments.length, 1);

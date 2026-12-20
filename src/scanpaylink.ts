@@ -3,6 +3,7 @@ import { keccak256, toHex } from "./hex.js";
 import { normalizeMeta, type StealthKeys } from "./meta.js";
 import { parsePayLink, type ParsedPayLink, type PayLinkChain } from "./paylink.js";
 import {
+  MAX_GETLOGS_BLOCKS,
   PAY_LINK_SCAN_MAX_PAGES,
   payLinkScanConfig,
   payLinkScanFilter,
@@ -285,7 +286,7 @@ export async function scanPayLink(
   let checked = 0;
   while (a <= head && pages < maxPages) {
     if (opts.signal?.aborted) return finish(head, checked, pages, "aborted");
-    const span = Math.max(1, Math.min(cfg.logRange, state.pageSize ?? cfg.logRange));
+    const span = Math.max(1, Math.min(cfg.logRange, state.pageSize ?? cfg.logRange, MAX_GETLOGS_BLOCKS));
     const g = Math.min(head, a + span - 1);
     const res = await call("eth_getLogs", [payLinkScanFilter(cfg, { fromBlock: a, toBlock: g })]);
     if (!res.ok && res.range !== undefined) {

@@ -101,6 +101,7 @@ export {
   type PayLinkChain,
 } from "./paylink.js";
 export {
+  MAX_GETLOGS_BLOCKS,
   PAY_LINK_SCAN,
   PAY_LINK_SCAN_MAX_PAGES,
   payLinkScanConfig,

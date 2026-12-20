@@ -15,6 +15,7 @@
  */
 import { buildCommitKeysTx } from '../commitments.js';
 import { checkRecipientPoisoning, getCodeFromProvider, type Eip1193Like, type PoisoningCheck } from '../poisoning.js';
+import { MAX_GETLOGS_BLOCKS } from '../paylinkscan.js';
 import { isRangeTooLargeError } from '../scanpaylink.js';
 import type { Rpc } from '../commitments.js';
 import { REGISTRY, SCHEME_ID } from './constants.js';
@@ -269,7 +270,8 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
       const { keyCursor, keyPayments, keyPage } = await keysForScope();
       const stored = await storage.get(keyCursor);
       const from = stored != null ? Number(stored) : opts.startBlock;
-      let page = Number((await storage.get(keyPage)) ?? opts.pageSize ?? 5000);
+      const rawPage = Number((await storage.get(keyPage)) ?? opts.pageSize ?? 5000);
+      let page = Math.max(1, Math.min(MAX_GETLOGS_BLOCKS, Number.isFinite(rawPage) ? Math.floor(rawPage) : 5000));
       const known = await readPayments(keyPayments);
       const seen = new Set(known.map(pk));
       const fresh: KitPayment[] = [];
