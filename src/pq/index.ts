@@ -119,3 +119,14 @@ export type {
   RegistrationTx,
 } from './hybrid.js';
 export type { KitUnlock } from './wallet-kit.js';
+export { attachPrivateMethods, PRIVATE_WALLET_METHODS, PrivateMethodRpcError } from './private-methods.js';
+export type {
+  PrivateMethodsOptions,
+  PrivateMethodsProvider,
+  PrivateReceiveAddressResult,
+  PrivateSweepResult,
+  PrivateSyncResult,
+  PrivateUnlockResult,
+  PrivateWalletMethod,
+  SafePreparedSweep,
+} from './private-methods.js';

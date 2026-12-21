@@ -116,3 +116,19 @@ Conformance: the scheme 3 core under the kit passes all 19 cases of the ERC-8441
 - [ ] Sweep shows the poisoning warning when present and uses estimated gas.
 - [ ] `lock()` is called on wallet lock.
 - [ ] The label is shown as returned. No "audited" or "quantum safe" claims.
+
+## 5-line wallet private methods (EIP-1193)
+
+If you are building your own wallet and want to expose `wallet_stealth*` RPC methods on your existing EIP-1193 provider without wiring each call by hand:
+
+```ts
+import { attachPrivateMethods } from '@ephmoney/stealth-receive/pq';
+
+const privateProvider = attachPrivateMethods(provider, {
+  account, startBlock,
+  signMessage: (msg) => wallet.signMessage(account, msg),
+});
+const { metaUri } = await privateProvider.request({ method: 'wallet_stealthUnlock' });
+```
+
+All standard `eth_*` calls pass through untouched. Supported methods: `wallet_stealthUnlock`, `wallet_stealthReceiveAddress`, `wallet_stealthSync`, `wallet_stealthPayments`, `wallet_stealthPrepareSend`, `wallet_stealthPrepareSweep` (never returns `privateKey`), `wallet_stealthSweep` (passes `privateKey` only to your `sendSweep` callback and blocks EIP-7702 poisoned destinations by default), and `wallet_stealthLock`.
