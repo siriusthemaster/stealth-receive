@@ -17,6 +17,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | Test file | Area / Spec | Key invariants covered |
 | --- | --- | --- |
 | `test/stealth.test.ts` | ERC-5564 scheme 1 | Keygen, meta-address encoding, view tags, stealth derivation & recovery |
+| `test/negative-ephemeral-keys.test.ts` | Malformed scheme 1 ephemeral keys | Scan reports a miss, spend-key derivation throws, batch scan skips the log and still finds valid payments |
 | `test/paylink.test.ts` | Pay-link URI encoding | Compact URI parsing, chain selection, malformed input rejection |
 | `test/paylinkscan.test.ts` | Pay-link scanning | Incremental scan, view-tag filtering, metadata decoding |
 | `test/scanpaylink.test.ts` | Cursor & chunked scan | Block-range pagination, cursor advancement, RPC range halving |

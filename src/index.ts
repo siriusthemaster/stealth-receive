@@ -33,6 +33,7 @@ export {
 export { deriveStealthAddress, spendPrivateKeyFrom, type DerivedPayment } from "./derive.js";
 export {
   ERC20_METADATA_SELECTORS,
+  MalformedEphemeralKeyError,
   announcementLogFilter,
   parseAnnouncedAsset,
   parseAnnouncementLog,
