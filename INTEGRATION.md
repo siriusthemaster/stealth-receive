@@ -10,7 +10,7 @@ This document is a plan for a wallet team to ship it in one working day. It is n
 | --- | --- | --- |
 | `keyRequest()` | The message to ask the user to sign. Same text every time. | none |
 | `unlock(signature)` | Derives the scheme 3 keys from the signature, opens a key handle, returns the meta-address, the `st:eth:` URI and an unsigned registration tx (plus a commitment tx if `commitmentsRegistry` is set). | none |
-| `sync()` | Scans new Announcer logs from the stored cursor, halves the page when the node refuses a range, stores progress after every page, returns only new payments. | `eth_blockNumber`, `eth_getLogs` |
+| `sync()` | Scans new Announcer logs from the stored cursor, halves the page when the node refuses a range, stores progress after every page, returns only new payments. Reads the last `reorgDepth` blocks (default 64) again, so a payment that a reorg puts into a scanned block is found, and one that moves gets its new block in `payments()`: sweep the entry from there, not a saved `newPayments` object. | `eth_blockNumber`, `eth_getLogs` |
 | `payments()` | Everything found so far, from storage. | none |
 | `prepareSend({ metaAddress, amountWei })` | Pays someone else: two unsigned txs (send, announce). Needs no keys. | none |
 | `prepareSweep(payment, { to? })` | Re-derives the one-time key from the announcement on chain, checks the destination for EIP-7702 poisoning, reads balance, fee and `eth_estimateGas`, returns the key and an unsigned type-2 tx that moves everything minus the fee. | `eth_getLogs` (one block), `eth_getCode`, `eth_getBalance`, `eth_gasPrice`, `eth_estimateGas` |
