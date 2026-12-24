@@ -18,7 +18,7 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
 import { encodeRegisterKeys as encodeRegisterKeysClassic, preparePayment } from '../announce.js';
-import { buildCommitKeysTx, type Rpc } from '../commitments.js';
+import { buildCommitKeysTx, commitmentOfBytes, readCommitment, type Rpc } from '../commitments.js';
 import { ANNOUNCEMENT_TOPIC as TOPIC_1 } from '../constants.js';
 import { parseHex, toHex as toHex1 } from '../hex.js';
 import { encodeMetaAddress as encodeClassicMeta, parseMetaAddress, type StealthKeys } from '../meta.js';
@@ -511,10 +511,18 @@ export async function migrateToHybrid(
   const registry = opts.registry ?? REGISTRY;
   const gen = generatePqKeys({ signature: opts.signature, master: opts.master, index: opts.index });
   const { seed, ...pq } = gen;
-  const [e3, e1] = await Promise.all([readRegistryEntry(rpc, opts.registrant, 3, registry), readRegistryEntry(rpc, opts.registrant, 1, registry)]);
+  const [e3, e1, committed] = await Promise.all([
+    readRegistryEntry(rpc, opts.registrant, 3, registry),
+    readRegistryEntry(rpc, opts.registrant, 1, registry),
+    opts.commitmentsRegistry === undefined ? null : readCommitment(rpc, { registry: opts.commitmentsRegistry, registrant: opts.registrant, schemeId: 3 }),
+  ]);
   const classicMetaAddress = validClassic(e1);
-  const same = e3 !== null && toHex(e3).toLowerCase() === pq.metaAddress.toLowerCase();
-  const status: MigrationStatus = same ? 'already-registered' : e3 === null ? 'new' : 'replaces-existing';
+  const inRegistry = e3 !== null && toHex(e3).toLowerCase() === pq.metaAddress.toLowerCase();
+  const inCommitments = committed !== null && committed.toLowerCase() === commitmentOfBytes(pq.metaAddress).toLowerCase();
+  // Payers read ERC-6538 first and the commitment only when it has no usable scheme 3 entry (`resolveRecipient`),
+  // so a registry entry decides which key is live, even in commitments mode.
+  const same = opts.commitmentsRegistry === undefined || e3 !== null ? inRegistry : inCommitments;
+  const status: MigrationStatus = same ? 'already-registered' : e3 === null && committed === null ? 'new' : 'replaces-existing';
   const notes = [
     classicMetaAddress === null
       ? 'No scheme 1 entry found: only scheme 3 is registered. Payers without scheme 3 support cannot pay this account privately.'
