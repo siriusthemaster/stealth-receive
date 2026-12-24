@@ -29,6 +29,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/poisoning.test.ts` | Address poisoning | Known lookalike/poisoning heuristics |
 | `test/anon-credits.test.ts` | Experimental anon credits | Blinded RPC credit accounting and bounds |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
+| `test/fork/recovery.fork.test.ts` | Recovery from empty state (A-438) | Local anvil mainnet fork, 2000+ blocks of scheme 1 and scheme 3 announcements; only the wallet signature restores both key sets and recovers every payment to the receiver; a foreign wallet recovers 0. Run with `npm run test:fork` (needs anvil, skipped under `SKIP_LIVE=1`) |
 
 ## Post-Quantum / ERC-8441 scheme 3 suites (`vitest`)
 
