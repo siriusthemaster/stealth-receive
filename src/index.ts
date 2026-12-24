@@ -155,3 +155,13 @@ export {
   type VerifiedLogsOptions,
   type VerifiedLogsResult,
 } from "./verifiedread.js";
+export {
+  KNOWN_DEPLOYMENTS,
+  SUPPORTED_SCHEME_IDS,
+  gateAddressDisplay,
+  verifyDeployment,
+  type AddressView,
+  type DeploymentCheck,
+  type DeploymentConfig,
+  type VerifyDeploymentInput,
+} from "./display-gate.js";
