@@ -77,6 +77,40 @@ No ephemeral server is required. Any public RPC that serves `eth_getLogs` is eno
 
 Scheme: ERC-5564 scheme 1 (secp256k1, compressed 33-byte keys, view tag = first byte of `keccak256(compressed ECDH secret)`).
 
+### Malformed keys: what throws and what does not
+
+The Announcer and the ERC-6538 Registry are permissionless, so anyone can publish key bytes that are not a secp256k1 point.
+
+| Call | Malformed key | Result |
+|---|---|---|
+| `scanAnnouncements(logs, keys)` | an Announcement's ephemeral key | The log is skipped. Never throws for it. |
+| `scanAnnouncement({ pView, ephemeralPublicKey })` (no `pSpend`) | the ephemeral key | `{ match: false, reason: "malformed ephemeral key" }`. Never throws for it. |
+| `scanAnnouncement({ pView, pSpend, ephemeralPublicKey })` | the ephemeral key | **Throws `MalformedEphemeralKeyError`** and returns no key. |
+| `deriveStealthAddress`, `preparePayment`, `prepareTokenPayment` | the spend or view key in the meta-address | Throws `MalformedMetaAddressError`. Nothing is derived. |
+
+If you loop over Announcer logs yourself and pass `pSpend`, catch `MalformedEphemeralKeyError` for each log, or one bad log stops the loop:
+
+```ts
+import { MalformedEphemeralKeyError, parseAnnouncementLog, scanAnnouncement } from "@ephmoney/stealth-receive";
+
+for (const log of logs) {
+  const a = parseAnnouncementLog(log);
+  if (!a || !a.viewTag) continue;
+  let r;
+  try {
+    r = scanAnnouncement({ pView, pSpend, PSpend, ephemeralPublicKey: a.ephemeralPublicKey, expectedTag: a.viewTag });
+  } catch (e) {
+    if (e instanceof MalformedEphemeralKeyError) continue; // not a payment: skip this log
+    throw e;
+  }
+  if (r.match && r.stealthAddress?.toLowerCase() === a.stealthAddress.toLowerCase()) {
+    // r.spendPrivateKey opens this payment
+  }
+}
+```
+
+A bad `pView`, `pSpend` or `PSpend` is your own input and still throws an ordinary `Error`. Negative vectors for all of these: `test/negative-ephemeral-keys.test.ts` (issue #7).
+
 ## Pay links (new in 0.3.0)
 
 The same pay links as eph.money/r. Everything is in the URL fragment, so the meta-address, amount and note never reach a server log.

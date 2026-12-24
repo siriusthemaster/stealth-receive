@@ -46,13 +46,13 @@ const { metaUri, registerTx, commitTx } = kit.unlock(sig);
 
 ```ts
 const { newPayments, label } = await kit.sync();   // on unlock and on a timer while unlocked
-const sweep = await kit.prepareSweep(newPayments[0]);
-if (sweep.destination.warning) { /* show it and ask again */ }
+const sweep = await kit.prepareSweep(newPayments[0], { to: freshDestination });
+if (sweep.destination.warning || sweep.privacyWarnings.length > 0) { /* show warnings and ask again */ }
 const hash = await wallet.sendWithKey(sweep.privateKey, sweep.tx); // then drop privateKey
 ```
 
 1. Call `sync()` on unlock and every block or minute while unlocked. Show the new payments in the activity list.
-2. Sweep sends to the user's account by default. Pass `{ to }` for another address. The kit uses `eth_estimateGas`: after Glamsterdam a first transfer to an address with no history costs far more than 21000.
+2. Always pass an explicit fresh `{ to }` address. Sweeping to the registrant account is refused by default to protect H1/H3 privacy (pass `allowRegistrant: true` only after showing a hard warning). The kit uses `eth_estimateGas`: after Glamsterdam a first transfer to an address with no history costs far more than 21000.
 3. The private key in `PreparedSweep` is for one transaction. Import it into the signer for that transaction only.
 4. Call `lock()` when the wallet locks.
 

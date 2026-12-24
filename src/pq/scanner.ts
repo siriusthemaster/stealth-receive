@@ -125,12 +125,30 @@ export function sharedSecretOf(scanner: Scanner, ephemeralPubKey: Uint8Array): U
  * It reads only `metadata[0]`; later metadata bytes never cause a skip. A missing `metadata`
  * field, possible from plain JavaScript, is a skip like empty metadata (erc8441-ts parity).
  */
+/**
+ * A `schemeId` as a bigint, or `null` when it is not a uint256: NaN, Infinity, a fraction, a negative
+ * or an unsafe integer number, a string, or a bigint outside 0 to 2^256 - 1. Values that come from JSON
+ * can be any of these, so scanning treats them as a skip instead of letting `BigInt()` throw. Same
+ * rule as erc8441-ts `normalizeSchemeId`.
+ */
+export function normalizeSchemeId(value: unknown): bigint | null {
+  if (typeof value === 'bigint') {
+    return value >= 0n && value < 1n << 256n ? value : null;
+  }
+
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+    return BigInt(value);
+  }
+
+  return null;
+}
+
 export function scanAnnouncement(scanner: Scanner, announcement: AnnouncementFields): Match | null {
   const announced = addressBytes(announcement.stealthAddress);
 
   const { schemeId } = announcement;
 
-  if ((schemeId !== undefined && BigInt(schemeId) !== BigInt((scanner.suite ?? SCHEME_3).schemeId)) || announced === null) {
+  if ((schemeId !== undefined && normalizeSchemeId(schemeId) !== BigInt((scanner.suite ?? SCHEME_3).schemeId)) || announced === null) {
     return null;
   }
 

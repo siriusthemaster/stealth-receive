@@ -30,9 +30,16 @@ export {
   type ParsedMeta,
   type StealthKeys,
 } from "./meta.js";
-export { deriveStealthAddress, spendPrivateKeyFrom, type DerivedPayment } from "./derive.js";
 export {
+  MalformedMetaAddressError,
+  deriveStealthAddress,
+  spendPrivateKeyFrom,
+  type DerivedPayment,
+} from "./derive.js";
+export {
+  MalformedEphemeralKeyError,
   ERC20_METADATA_SELECTORS,
+  MAX_ANNOUNCEMENTS_PER_ADDRESS,
   announcementLogFilter,
   parseAnnouncedAsset,
   parseAnnouncementLog,
@@ -42,6 +49,7 @@ export {
   type ParsedAnnouncement,
   type RpcLog,
   type ScannedPayment,
+  type ObservedAnnouncement,
 } from "./scan.js";
 export {
   SEL_ANNOUNCE,
@@ -101,6 +109,7 @@ export {
   type PayLinkChain,
 } from "./paylink.js";
 export {
+  MAX_GETLOGS_BLOCKS,
   PAY_LINK_SCAN,
   PAY_LINK_SCAN_MAX_PAGES,
   payLinkScanConfig,

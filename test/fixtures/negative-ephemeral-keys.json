@@ -1,0 +1,351 @@
+{
+  "description": "Negative vectors for the ephemeral public key of an ERC-5564 scheme 1 Announcement (issue #7). kind 'malformed': scanAnnouncement without pSpend returns { match: false, reason: 'malformed ephemeral key' }, with pSpend it throws MalformedEphemeralKeyError. kind 'view-tag-mismatch': a clean miss with reason 'view tag mismatch', with or without pSpend. kind 'valid' and 'valid-uncompressed': scanAnnouncement matches.",
+  "curve": "secp256k1",
+  "fieldPrime": "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
+  "encoding": "Compressed SEC 1 keys are 33 bytes: prefix 0x02 or 0x03, then x. Uncompressed keys are 65 bytes: prefix 0x04, then x and y. Decoding follows SEC 1 v2.0 section 2.3.4 as implemented by @noble/curves.",
+  "keys": {
+    "note": "Throwaway test scalars only. The valid key is the public key of esk = 0x07 repeated 32 times. viewTag is the tag that pView = 0x11 repeated 32 times computes for it. pSpend in the tests is 0x22 repeated 32 times.",
+    "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+    "ephemeralPublicKeyUncompressed": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+    "viewTag": "0x0f"
+  },
+  "cases": [
+    {
+      "name": "empty, 0x only",
+      "category": "empty",
+      "ephemeralPublicKey": "0x",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "empty string",
+      "category": "empty",
+      "ephemeralPublicKey": "",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "truncated to 1 byte (prefix only)",
+      "category": "truncated",
+      "ephemeralPublicKey": "0x02",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "truncated to 10 bytes",
+      "category": "truncated",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fd",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "truncated to 32 bytes",
+      "category": "truncated",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "32 bytes: x without its prefix byte",
+      "category": "wrong length",
+      "ephemeralPublicKey": "0x989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "34 bytes: valid compressed key plus one zero byte",
+      "category": "wrong length",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f00",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "64 bytes: uncompressed key minus its last byte",
+      "category": "wrong length",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "66 bytes: valid uncompressed key plus one zero byte",
+      "category": "wrong length",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf8000",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "odd-length hex: valid key minus its last hex digit",
+      "category": "wrong length",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "non-hex characters in the last byte",
+      "category": "not hex",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05fzz",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "not hex at all",
+      "category": "not hex",
+      "ephemeralPublicKey": "0xnot-a-public-key",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x00 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x00989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x01 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x01989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x04 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x05 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x05989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x06 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x06989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x07 on the valid x (33 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x07989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x00 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x00989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x02 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x03 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x03989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x05 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x05989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x06 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x06989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "prefix 0x07 on the valid x and y (65 bytes)",
+      "category": "wrong prefix",
+      "ephemeralPublicKey": "0x07989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "compressed: x equals the field prime p",
+      "category": "x >= p",
+      "ephemeralPublicKey": "0x02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "compressed: x = p + 1 (1 mod p, which is on the curve)",
+      "category": "x >= p",
+      "ephemeralPublicKey": "0x03fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc30",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "compressed: x = 2^256 - 1",
+      "category": "x >= p",
+      "ephemeralPublicKey": "0x02ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "uncompressed: x equals the field prime p, valid y",
+      "category": "x >= p",
+      "ephemeralPublicKey": "0x04fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "uncompressed: valid x, y equals the field prime p",
+      "category": "y >= p",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "uncompressed: valid x, y = 2^256 - 1",
+      "category": "y >= p",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "compressed: x = 5, x^3 + 7 is not a square mod p",
+      "category": "not on curve",
+      "ephemeralPublicKey": "0x020000000000000000000000000000000000000000000000000000000000000005",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "uncompressed: valid x, y off the curve (last bit flipped)",
+      "category": "not on curve",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf81",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "single zero byte (SEC 1 encoding of the point at infinity)",
+      "category": "infinity / zero",
+      "ephemeralPublicKey": "0x00",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "33 zero bytes",
+      "category": "infinity / zero",
+      "ephemeralPublicKey": "0x000000000000000000000000000000000000000000000000000000000000000000",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "65 zero bytes",
+      "category": "infinity / zero",
+      "ephemeralPublicKey": "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "0x04 followed by 64 zero bytes (uncompressed point at infinity)",
+      "category": "infinity / zero",
+      "ephemeralPublicKey": "0x0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "kind": "malformed",
+      "scan": "miss",
+      "withSpendKey": "throws MalformedEphemeralKeyError"
+    },
+    {
+      "name": "valid key, view tag with its lowest bit flipped",
+      "category": "view tag",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "view-tag-mismatch",
+      "expectedTag": "0x0e",
+      "scan": "miss",
+      "withSpendKey": "miss, no key"
+    },
+    {
+      "name": "valid control: the fixed key (0x02)",
+      "category": "valid",
+      "ephemeralPublicKey": "0x02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "valid",
+      "scan": "match",
+      "withSpendKey": "match with spend key"
+    },
+    {
+      "name": "valid control: the fixed key negated (0x03, same x)",
+      "category": "valid",
+      "ephemeralPublicKey": "0x03989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "valid",
+      "scan": "match",
+      "withSpendKey": "match with spend key"
+    },
+    {
+      "name": "valid control: the generator G",
+      "category": "valid",
+      "ephemeralPublicKey": "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "kind": "valid",
+      "scan": "match",
+      "withSpendKey": "match with spend key"
+    },
+    {
+      "name": "valid control: the fixed key without the 0x prefix",
+      "category": "valid",
+      "ephemeralPublicKey": "02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "kind": "valid",
+      "scan": "match",
+      "withSpendKey": "match with spend key"
+    },
+    {
+      "name": "valid uncompressed control: the fixed key as 65-byte 0x04",
+      "category": "valid",
+      "ephemeralPublicKey": "0x04989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f631f4d05b3ae518776ee08755a7703e64b2ebc32547504de0b55a142d4ecdf80",
+      "kind": "valid-uncompressed",
+      "scan": "match",
+      "withSpendKey": "match with spend key"
+    }
+  ]
+}

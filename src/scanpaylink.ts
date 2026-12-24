@@ -3,13 +3,14 @@ import { keccak256, toHex } from "./hex.js";
 import { normalizeMeta, type StealthKeys } from "./meta.js";
 import { parsePayLink, type ParsedPayLink, type PayLinkChain } from "./paylink.js";
 import {
+  MAX_GETLOGS_BLOCKS,
   PAY_LINK_SCAN_MAX_PAGES,
   payLinkScanConfig,
   payLinkScanFilter,
   payLinkScanStart,
   type PayLinkScanConfig,
 } from "./paylinkscan.js";
-import { scanAnnouncements, type ParsedAnnouncement, type RpcLog, type ScannedPayment } from "./scan.js";
+import { MAX_ANNOUNCEMENTS_PER_ADDRESS, scanAnnouncements, type ParsedAnnouncement, type RpcLog, type ScannedPayment } from "./scan.js";
 
 /**
  * One call that scans a pay link's chain for payments to these keys, the same loop as the live
@@ -146,6 +147,9 @@ export function payLinkScanRecipient(keys: Pick<StealthKeys, "PSpend">): string 
 type Keys = Pick<StealthKeys, "pView" | "pSpend" | "PSpend"> & { metaAddress?: string };
 
 function toBlock(v: string | number | bigint, what: string): number {
+  if (v === null || v === undefined || typeof v === "boolean" || (typeof v === "string" && v.trim() === "")) {
+    throw new Error(`${what} must be a block number >= 0`);
+  }
   let n: number;
   try {
     n = typeof v === "string" ? Number(BigInt(v)) : Number(v);
@@ -261,7 +265,11 @@ export async function scanPayLink(
       if (!state) throw new PayLinkScanError(`rate limited before the scan started: ${rateLimitMsg}`, null);
       return { ...finish(Number.MAX_SAFE_INTEGER, 0, 0, "rateLimit"), head: state.lastBlock ?? state.from };
     }
-    head = toBlock(h.v as string, "eth_blockNumber");
+    try {
+      head = toBlock(h.v as string, "eth_blockNumber");
+    } catch (e) {
+      throw new PayLinkScanError(`RPC eth_blockNumber returned invalid value: ${(e as Error)?.message ?? e}`, state, e);
+    }
   }
   knownHead = head;
 
@@ -273,12 +281,22 @@ export async function scanPayLink(
     if (kept !== undefined) state.pageSize = kept;
   }
 
+  const seenKeys = new Set<string>();
+  const countByAddress = new Map<string, number>();
+  const foundAddresses = new Set<string>();
+  for (const f of state.found) {
+    const addr = f.stealthAddress.toLowerCase();
+    seenKeys.add(`${addr}|${f.metadata.toLowerCase()}|${f.caller.toLowerCase()}`);
+    countByAddress.set(addr, (countByAddress.get(addr) ?? 0) + 1);
+    foundAddresses.add(addr);
+  }
+
   let a = state.lastBlock === null ? state.from : state.lastBlock + 1;
   let pages = 0;
   let checked = 0;
   while (a <= head && pages < maxPages) {
     if (opts.signal?.aborted) return finish(head, checked, pages, "aborted");
-    const span = Math.max(1, Math.min(cfg.logRange, state.pageSize ?? cfg.logRange));
+    const span = Math.max(1, Math.min(cfg.logRange, state.pageSize ?? cfg.logRange, MAX_GETLOGS_BLOCKS));
     const g = Math.min(head, a + span - 1);
     const res = await call("eth_getLogs", [payLinkScanFilter(cfg, { fromBlock: a, toBlock: g })]);
     if (!res.ok && res.range !== undefined) {
@@ -292,17 +310,35 @@ export async function scanPayLink(
       continue;
     }
     if (!res.ok) return finish(head, checked, pages, opts.signal?.aborted ? "aborted" : "rateLimit");
-    const logs = (Array.isArray(res.v) ? res.v : []) as RpcLog[];
+    if (!Array.isArray(res.v)) {
+      throw new PayLinkScanError("RPC eth_getLogs returned no list", state);
+    }
+    const logs = res.v as RpcLog[];
     checked += logs.length;
     for (const hit of scanAnnouncements(logs, keys)) {
-      if (state.found.some((f) => f.stealthAddress.toLowerCase() === hit.stealthAddress.toLowerCase())) continue;
-      const { stealthPrivateKey: _secret, ...pub } = hit;
-      void _secret;
-      state.found.push(pub);
+      // Keep each distinct (metadata, caller) announcement across pages (bounded per stealth address)
+      // in O(1) via seenKeys so a replay with other metadata reaches the final scanAnnouncements(state.found)
+      // and sets metadataConflict without allowing unbounded memory or O(n^2) CPU growth under spam.
+      const addr = hit.stealthAddress.toLowerCase();
+      for (const obs of hit.announcements) {
+        const key = `${addr}|${obs.metadata.toLowerCase()}|${obs.caller.toLowerCase()}`;
+        if (seenKeys.has(key)) continue;
+        const count = countByAddress.get(addr) ?? 0;
+        if (count >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
+        seenKeys.add(key);
+        countByAddress.set(addr, count + 1);
+        foundAddresses.add(addr);
+        state.found.push({
+          schemeId: hit.schemeId,
+          stealthAddress: hit.stealthAddress,
+          ephemeralPublicKey: hit.ephemeralPublicKey,
+          ...obs,
+        });
+      }
     }
     state.lastBlock = g;
     pages += 1;
-    opts.onProgress?.({ from: a, to: g, head, checked, found: state.found.length });
+    opts.onProgress?.({ from: a, to: g, head, checked, found: foundAddresses.size });
     a = g + 1;
     if (opts.pauseMs && a <= head && pages < maxPages) await sleep(opts.pauseMs);
   }
