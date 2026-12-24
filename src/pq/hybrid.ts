@@ -529,11 +529,7 @@ export async function migrateToHybrid(
       : 'Scheme 1 stays registered and scanned: payers without scheme 3 support still reach you, with classical-only discovery privacy.',
   ];
 
-  if (status === 'replaces-existing' && opts.commitmentsRegistry !== undefined && e3 !== null) {
-    notes.push('A different scheme 3 key is registered in ERC-6538 for this account. Payers read ERC-6538 before the commitment, so commitKeys does not replace it: clear it with registerKeys(3, 0x) from this account, or payers keep paying the old key.');
-  } else if (status === 'replaces-existing') {
-    notes.push('A different scheme 3 key is registered for this account. Sending these transactions replaces it, and payments made to the old key are found only if you keep scanning with the old keys.');
-  }
+  if (status === 'replaces-existing') notes.push('A different scheme 3 key is registered for this account. Sending these transactions replaces it, and payments made to the old key are found only if you keep scanning with the old keys.');
   if (opts.commitmentsRegistry !== undefined) notes.push('Scheme 3 is registered as an ERC-8441 commitment (commitKeys): payers need a resolver that reads commitments.');
 
   const txs = same

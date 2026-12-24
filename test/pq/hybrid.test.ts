@@ -462,7 +462,7 @@ describe('migrateToHybrid: one call for an existing scheme 1 user', () => {
     expect(m.txs).toEqual([]);
   });
 
-  it('commitments mode: a different key already committed is replaces-existing, and the note is about the commitment', async () => {
+  it('commitments mode: a different key already committed is replaces-existing', async () => {
     const c = chain();
     const other = generatePqKeys({ master: `0x${'0e'.repeat(32)}` });
 
@@ -473,18 +473,19 @@ describe('migrateToHybrid: one call for an existing scheme 1 user', () => {
     expect(m.txs.map((t) => t.kind)).toEqual(['commitKeys']);
   });
 
-  it('commitments mode: an ERC-6538 scheme 3 entry still wins for payers, so the note says commitKeys does not replace it', async () => {
+  it('commitments mode: the new key is committed but an old ERC-6538 scheme 3 entry is still there, so the migration is not done', async () => {
     const c = chain();
     const other = generatePqKeys({ master: `0x${'0e'.repeat(32)}` });
+    const first = await migrateToHybrid(c.provider, { registrant: ACCOUNT, signature: SIG, commitmentsRegistry: COMMITMENTS_SEPOLIA });
 
     c.register(ACCOUNT, 3, other.metaAddress);
+    c.commitments.set(`${ACCOUNT.toLowerCase()}:3`, toHex(keccak_256(fromHex(first.pq.metaAddress))));
     const m = await migrateToHybrid(c.provider, { registrant: ACCOUNT, signature: SIG, commitmentsRegistry: COMMITMENTS_SEPOLIA });
     const payer = await resolveRecipient(c.provider, { registrant: ACCOUNT, commitmentsRegistry: COMMITMENTS_SEPOLIA });
 
-    expect(m.status).toBe('replaces-existing');
     expect(payer).toMatchObject({ schemeId: 3, source: 'registry', metaAddress: other.metaAddress });
-    expect(m.notes.join(' ')).not.toContain('Sending these transactions replaces it');
-    expect(m.notes.join(' ')).toContain('ERC-6538');
+    expect(m.status).toBe('replaces-existing');
+    expect(m.txs[0]).toMatchObject({ schemeId: 3, kind: 'registerKeys', data: encodeRegisterKeys(new Uint8Array(0), 3) });
   });
 
   it('after migration payers pick scheme 3 and the old scheme 1 payments are still found', async () => {

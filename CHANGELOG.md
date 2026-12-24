@@ -28,7 +28,7 @@ Fixed (pay links)
 
 Fixed (hybrid migration)
 
-* `migrateToHybrid` with `commitmentsRegistry` read only ERC-6538, so it never saw the commitment it had already sent: every call returned `new` with a `commitKeys` transaction (not idempotent), and a different committed key was not `replaces-existing`. It now reads `commitmentOf(registrant, 3)` as well and returns `already-registered` with no transactions when the same key is committed. Payers read an ERC-6538 scheme 3 entry before a commitment, so when such an entry holds a different key the status stays `replaces-existing` and the note now says `commitKeys` does not replace it (clear it with `registerKeys(3, 0x)`), instead of claiming it does. Three tests in `test/pq/hybrid.test.ts` fail on the old code.
+* `migrateToHybrid` with `commitmentsRegistry` read only ERC-6538, so it never saw the commitment it had already sent: every call returned `new` with a `commitKeys` transaction (not idempotent), and a different committed key was not `replaces-existing`. It now reads `commitmentOf(registrant, 3)` as well and returns `already-registered` with no transactions when the same key is committed. Payers read an ERC-6538 scheme 3 entry before a commitment, so when such an entry holds a different key the status stays `replaces-existing`, also when the new key is already committed. Two tests in `test/pq/hybrid.test.ts` fail on the old code, a third covers an old ERC-6538 entry next to a new commitment.
 
 Fixed (stealth scanner, security)
 
