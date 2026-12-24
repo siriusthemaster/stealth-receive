@@ -73,6 +73,12 @@ export type StealthWalletKitOptions = {
   startBlock: number;
   /** Blocks per eth_getLogs page, halved when the node refuses a range. Default 5000. */
   pageSize?: number;
+  /**
+   * Blocks before the cursor that every sync reads again. Default 64 (two epochs on Ethereum). A sync goes up to the
+   * chain head, and a reorg can put a payment into a block that was already scanned, or move a found one to another
+   * block. Choose a depth that fits the chain's reorg risk. 0 turns the second read off.
+   */
+  reorgDepth?: number;
   announcer?: string;
   /**
    * An ERC-8441 section 4 commitments contract. When set, unlock also returns `commitTx` (about 160k gas)
@@ -93,6 +99,7 @@ export type KitPayment = Omit<HybridPayment, 'stealthPrivateKey' | 'amountWei'> 
 
 export type SyncResult = {
   newPayments: KitPayment[];
+  /** First block read: up to `reorgDepth` blocks before the stored cursor. */
   scannedFrom: number;
   scannedTo: number;
   pages: number;
@@ -166,6 +173,7 @@ export type StealthWalletKit = {
   lock(): void;
 };
 
+const DEFAULT_REORG_DEPTH = 64;
 const num = (v: unknown): number => Number(BigInt(String(v)));
 const q = (v: bigint): Hex => `0x${v.toString(16)}`;
 
@@ -201,6 +209,9 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
   let classic: ClassicKeys | null = null;
   let master: Uint8Array | null = null;
 
+  const reorgDepth = opts.reorgDepth ?? DEFAULT_REORG_DEPTH;
+
+  if (!Number.isSafeInteger(reorgDepth) || reorgDepth < 0) throw new StealthError('invalid-length', 'reorgDepth must be an integer >= 0');
   if (schemes.length === 0 || schemes.some((x) => x !== 1 && x !== 3)) throw new StealthError('invalid-suite', 'schemes must be 1, 3 or both');
 
   const rpc = (method: string, params: unknown[] = []): Promise<unknown> => provider.request({ method, params });
@@ -269,11 +280,15 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
       const head = o.toBlock ?? num(await rpc('eth_blockNumber'));
       const { keyCursor, keyPayments, keyPage } = await keysForScope();
       const stored = await storage.get(keyCursor);
-      const from = stored != null ? Number(stored) : opts.startBlock;
+      const cursor = stored != null ? Number(stored) : opts.startBlock;
+      // Read the last blocks again: a reorg may have replaced them since the cursor passed.
+      const from = Math.max(Math.min(opts.startBlock, cursor), cursor - reorgDepth);
       const rawPage = Number((await storage.get(keyPage)) ?? opts.pageSize ?? 5000);
       let page = Math.max(1, Math.min(MAX_GETLOGS_BLOCKS, Number.isFinite(rawPage) ? Math.floor(rawPage) : 5000));
       const known = await readPayments(keyPayments);
       const seen = new Set(known.map(pk));
+      // Known payments in the blocks read again. The first announcement found for one says where it is now.
+      const recheck = new Map(known.flatMap((p, i) => ((p.blockNumber ?? from) >= from ? [[pk(p), i] as const] : [])));
       const fresh: KitPayment[] = [];
       let at = from;
       let pages = 0;
@@ -297,14 +312,22 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
 
         pages++;
         for (const p of scanHybridLogs(logs, keys)) {
-          if (seen.has(pk(p))) continue;
-          seen.add(pk(p));
-          fresh.push({ ...p, amountWei: p.amountWei === null ? null : p.amountWei.toString() });
+          const key = pk(p);
+          const payment: KitPayment = { ...p, amountWei: p.amountWei === null ? null : p.amountWei.toString() };
+          const at = recheck.get(key);
+
+          if (at !== undefined) {
+            known[at] = payment;
+            recheck.delete(key);
+          }
+          if (seen.has(key)) continue;
+          seen.add(key);
+          fresh.push(payment);
         }
         at = to + 1;
         // Persist after every page, so a crash or a closed tab resumes here.
         await storage.set(keyPayments, JSON.stringify([...known, ...fresh]));
-        await storage.set(keyCursor, String(at));
+        await storage.set(keyCursor, String(Math.max(at, cursor)));
       }
 
       return { newPayments: fresh, scannedFrom: from, scannedTo: head, pages, label: honestPqLabel(SCHEME_ID), labels: labels() };

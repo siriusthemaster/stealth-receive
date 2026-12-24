@@ -142,9 +142,94 @@ describe('wallet kit: one-day ERC-8441 receive integration', () => {
     b.unlock(SIG);
     const r = await b.sync();
 
-    expect(r.scannedFrom).toBe(20_001);
+    expect(r.scannedFrom).toBe(20_001 - 64); // the last 64 blocks are read again
     expect(r.newPayments.map((p) => p.stealthAddress)).toEqual([late.stealthAddress]);
     expect(await b.payments()).toHaveLength(2);
+  });
+
+  describe('a reorg near the head', () => {
+    const setup = (opts: { reorgDepth?: number; startBlock?: number } = {}) => {
+      const c = chain();
+      const storage = memoryStorage();
+      const kit = createStealthWalletKit({ provider: c.provider, storage, account: ACCOUNT, startBlock: 19_000, ...opts });
+
+      kit.unlock(SIG);
+
+      return { c, storage, kit };
+    };
+    const moveTo = (log: Log, block: number) => {
+      log.blockNumber = `0x${block.toString(16)}`;
+      log.transactionHash = word(`${block.toString(16)}ff`);
+    };
+
+    it('finds a payment that lands in a block already scanned', async () => {
+      const { c, kit } = setup();
+
+      expect((await kit.sync()).scannedTo).toBe(20_000);
+      const p = c.pay(ours.metaAddress, 10n ** 16n, 20_000); // block 20,000 was replaced by one that holds a payment
+      c.setHead(20_010);
+
+      expect((await kit.sync()).newPayments.map((x) => x.stealthAddress)).toEqual([p.stealthAddress]);
+      expect((await kit.sync()).newPayments).toEqual([]);
+      expect(await kit.payments()).toHaveLength(1);
+    });
+
+    it.each([19_999, 20_001])('a payment that moves from block 20,000 to %i is updated, not reported twice, and can be swept', async (block) => {
+      const { c, kit } = setup();
+
+      c.pay(ours.metaAddress, 10n ** 16n, 20_000);
+      expect((await kit.sync()).newPayments).toHaveLength(1);
+      moveTo(c.logs[0]!, block);
+      c.setHead(20_010);
+
+      expect((await kit.sync()).newPayments).toEqual([]);
+      const stored = await kit.payments();
+
+      expect(stored.map((x) => [x.blockNumber, x.transactionHash])).toEqual([[block, c.logs[0]!.transactionHash]]);
+      expect((await kit.prepareSweep(stored[0]!, { to: FRESH })).tx.from.toLowerCase()).toBe(stored[0]!.stealthAddress.toLowerCase());
+    });
+
+    it('a later copy of the announcement does not take the place of a payment that did not move', async () => {
+      const { c, kit } = setup();
+
+      c.pay(ours.metaAddress, 10n ** 16n, 20_000);
+      await kit.sync();
+      const before = await kit.payments();
+
+      for (const at of [20_001, 20_100]) {
+        c.logs.push({ ...c.logs[0]!, blockNumber: `0x${at.toString(16)}`, transactionHash: word(`${at.toString(16)}ee`) });
+        c.setHead(at);
+        expect((await kit.sync()).newPayments).toEqual([]);
+        expect(await kit.payments()).toEqual(before);
+      }
+    });
+
+    it('re-reads at most reorgDepth blocks, never below the first scanned block, and 0 turns it off', async () => {
+      const scannedFrom = async (opts: { reorgDepth?: number; startBlock?: number }) => {
+        const { c, kit } = setup(opts);
+
+        await kit.sync();
+        c.setHead(20_010);
+
+        return (await kit.sync()).scannedFrom;
+      };
+
+      expect(await scannedFrom({})).toBe(20_001 - 64);
+      expect(await scannedFrom({ reorgDepth: 5 })).toBe(20_001 - 5);
+      expect(await scannedFrom({ startBlock: 19_990 })).toBe(19_990);
+      expect(await scannedFrom({ reorgDepth: 0 })).toBe(20_001);
+      for (const reorgDepth of [-1, 1.5, NaN]) expect(() => setup({ reorgDepth })).toThrow(StealthError);
+    });
+
+    it('a head below the cursor does not move the cursor back', async () => {
+      const { c, storage, kit } = setup();
+      const cursor = () => Number(Object.entries(storage.dump()).find(([k]) => k.endsWith(':cursor'))![1]);
+
+      await kit.sync();
+      c.setHead(19_990);
+      await kit.sync();
+      expect(cursor()).toBe(20_001);
+    });
   });
 
   it('prepareSweep returns the one-time key and an unsigned tx with estimated gas, never a flat 21000', async () => {
