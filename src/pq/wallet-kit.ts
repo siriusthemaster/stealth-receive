@@ -15,7 +15,7 @@
  */
 import { buildCommitKeysTx } from '../commitments.js';
 import { checkRecipientPoisoning, getCodeFromProvider, type Eip1193Like, type PoisoningCheck } from '../poisoning.js';
-import { MAX_GETLOGS_BLOCKS } from '../paylinkscan.js';
+import { MAX_GETLOGS_BLOCKS, MIN_SAVED_PAGE, defaultRereadBlocks } from '../paylinkscan.js';
 import { isRangeTooLargeError } from '../scanpaylink.js';
 import type { Rpc } from '../commitments.js';
 import { REGISTRY, SCHEME_ID } from './constants.js';
@@ -67,12 +67,22 @@ export type StealthWalletKitOptions = {
   storage: KitStorage;
   /** The wallet account (registrant) the stealth keys belong to. Namespaces storage; never used as an implicit sweep destination (H1/H3). */
   account: string;
-  /** Optional explicit chain id when the provider does not expose eth_chainId. Otherwise read via eth_chainId on each sync. */
+  /**
+   * Optional explicit chain id when the provider does not expose eth_chainId. Otherwise read via eth_chainId on each sync.
+   * With neither, the chain is unknown and `rereadBlocks` is 64, about 13 seconds on Base.
+   */
   chainId?: number | bigint | string;
   /** First block to scan, for example the block of the user's registerKeys. */
   startBlock: number;
   /** Blocks per eth_getLogs page, halved when the node refuses a range. Default 5000. */
   pageSize?: number;
+  /**
+   * Blocks before the cursor that every sync reads again. Default: 3 minutes of blocks on the provider's chain, at least
+   * 64 (also for a chain this package does not know). A node a little behind the head may return the logs it has without
+   * an error, and a reorg can replace the last blocks; a payment there would otherwise never be found. Uses at most 20
+   * pages. 0 turns it off.
+   */
+  rereadBlocks?: number;
   announcer?: string;
   /**
    * An ERC-8441 section 4 commitments contract. When set, unlock also returns `commitTx` (about 160k gas)
@@ -93,6 +103,7 @@ export type KitPayment = Omit<HybridPayment, 'stealthPrivateKey' | 'amountWei'> 
 
 export type SyncResult = {
   newPayments: KitPayment[];
+  /** First new block. The `rereadBlocks` before it are read again. */
   scannedFrom: number;
   scannedTo: number;
   pages: number;
@@ -166,6 +177,9 @@ export type StealthWalletKit = {
   lock(): void;
 };
 
+/** Pages per sync for blocks read before. Without a limit, a node that allows 10 blocks per request gets 90 of them on Base. */
+const REREAD_PAGES = 20;
+
 const num = (v: unknown): number => Number(BigInt(String(v)));
 const q = (v: bigint): Hex => `0x${v.toString(16)}`;
 
@@ -192,6 +206,7 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
     const cid = await resolveChainId();
     const scope = `${prefix}:c${cid}:s${schemesKey}:a${announcerKey}`;
     return {
+      cid,
       keyCursor: `${scope}:cursor`,
       keyPayments: `${scope}:payments`,
       keyPage: `${scope}:page`,
@@ -201,6 +216,9 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
   let classic: ClassicKeys | null = null;
   let master: Uint8Array | null = null;
 
+  if (opts.rereadBlocks !== undefined && (!Number.isSafeInteger(opts.rereadBlocks) || opts.rereadBlocks < 0)) {
+    throw new StealthError('invalid-length', 'rereadBlocks must be an integer >= 0');
+  }
   if (schemes.length === 0 || schemes.some((x) => x !== 1 && x !== 3)) throw new StealthError('invalid-suite', 'schemes must be 1, 3 or both');
 
   const rpc = (method: string, params: unknown[] = []): Promise<unknown> => provider.request({ method, params });
@@ -267,15 +285,20 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
       live();
       const keys = scanKeys();
       const head = o.toBlock ?? num(await rpc('eth_blockNumber'));
-      const { keyCursor, keyPayments, keyPage } = await keysForScope();
+      const { cid, keyCursor, keyPayments, keyPage } = await keysForScope();
       const stored = await storage.get(keyCursor);
       const from = stored != null ? Number(stored) : opts.startBlock;
-      const rawPage = Number((await storage.get(keyPage)) ?? opts.pageSize ?? 5000);
+      const reread = stored != null ? opts.rereadBlocks ?? defaultRereadBlocks(cid) : 0;
+      const readFrom = (size: number): number => Math.max(Math.min(opts.startBlock, from), from - Math.min(reread, REREAD_PAGES * size));
+      const savedPage = Number(await storage.get(keyPage));
+      const rawPage = savedPage >= MIN_SAVED_PAGE ? savedPage : Number(opts.pageSize ?? 5000);
       let page = Math.max(1, Math.min(MAX_GETLOGS_BLOCKS, Number.isFinite(rawPage) ? Math.floor(rawPage) : 5000));
       const known = await readPayments(keyPayments);
       const seen = new Set(known.map(pk));
+      // Known payments from the blocks read again: a reorg may have moved one, and prepareSweep needs its current block.
+      let at = readFrom(page);
+      const movable = new Map(known.flatMap((p, i) => (p.blockNumber !== null && p.blockNumber >= at ? [[pk(p), i] as const] : [])));
       const fresh: KitPayment[] = [];
-      let at = from;
       let pages = 0;
 
       while (at <= head) {
@@ -290,6 +313,10 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
           if (isRangeTooLargeError(e) && page > 1) {
             page = Math.max(1, Math.floor(page / 2));
             await storage.set(keyPage, String(page));
+            const next = Math.max(at, readFrom(page));
+            // Payments in blocks this skips are not read again, so a later copy must not count as a move.
+            for (const [k, i] of movable) if (known[i]!.blockNumber! >= at && known[i]!.blockNumber! < next) movable.delete(k);
+            at = next;
             continue;
           }
           throw e;
@@ -297,6 +324,12 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
 
         pages++;
         for (const p of scanHybridLogs(logs, keys)) {
+          const i = movable.get(pk(p));
+
+          if (i !== undefined) {
+            known[i] = { ...known[i]!, blockNumber: p.blockNumber, transactionHash: p.transactionHash, logIndex: p.logIndex };
+            movable.delete(pk(p));
+          }
           if (seen.has(pk(p))) continue;
           seen.add(pk(p));
           fresh.push({ ...p, amountWei: p.amountWei === null ? null : p.amountWei.toString() });
@@ -304,7 +337,7 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
         at = to + 1;
         // Persist after every page, so a crash or a closed tab resumes here.
         await storage.set(keyPayments, JSON.stringify([...known, ...fresh]));
-        await storage.set(keyCursor, String(at));
+        await storage.set(keyCursor, String(Math.max(at, from)));
       }
 
       return { newPayments: fresh, scannedFrom: from, scannedTo: head, pages, label: honestPqLabel(SCHEME_ID), labels: labels() };

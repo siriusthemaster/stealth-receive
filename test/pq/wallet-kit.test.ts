@@ -147,6 +147,116 @@ describe('wallet kit: one-day ERC-8441 receive integration', () => {
     expect(await b.payments()).toHaveLength(2);
   });
 
+  it('finds a payment that a node behind the head left out: 3 minutes of blocks are read again, at least 64', async () => {
+    for (const [chainId, depth] of [[undefined, 64], [1, 64], [8453, 900], [42161, 720], [4663, 1_800], [137, 64]] as const) {
+      for (const [back, found] of [[0, 1], [depth - 1, 1], [depth, 0]] as const) {
+        const c = chain();
+        const opts = { provider: c.provider, storage: memoryStorage(), account: ACCOUNT, startBlock: 10_000, ...(chainId === undefined ? {} : { chainId }) };
+        const kit = createStealthWalletKit(opts);
+
+        kit.unlock(SIG);
+        expect((await kit.sync()).newPayments).toHaveLength(0); // up to 20_000: the logs of the newest blocks were not there yet, no error
+
+        const p = c.pay(ours.metaAddress, 10n ** 16n, 20_000 - back);
+        c.setHead(20_003);
+        const r = await kit.sync();
+
+        expect(r.newPayments.map((x) => x.stealthAddress), `chain ${chainId}, ${back} blocks back`).toEqual(found ? [p.stealthAddress] : []);
+        expect(r.scannedFrom).toBe(20_001);
+        expect((await kit.sync()).newPayments).toHaveLength(0); // new only once
+        expect(await kit.payments()).toHaveLength(found);
+      }
+    }
+  });
+
+  it('updates the block of a payment a reorg moved, so prepareSweep still works', async () => {
+    for (const to of [19_997, 20_002]) {
+      const c = chain();
+      const p = c.pay(ours.metaAddress, 10n ** 17n, 20_000);
+      const kit = createStealthWalletKit({ provider: c.provider, storage: memoryStorage(), account: ACCOUNT, startBlock: 10_000 });
+
+      kit.unlock(SIG);
+      expect((await kit.sync()).newPayments).toHaveLength(1);
+      c.logs[0]!.blockNumber = `0x${to.toString(16)}`;
+      c.setHead(20_005);
+      expect((await kit.sync()).newPayments).toHaveLength(0);
+
+      const [stored] = await kit.payments();
+      expect(stored!.blockNumber).toBe(to);
+      expect(stored!.amountWei).toBe((10n ** 17n).toString());
+      expect((await kit.prepareSweep(stored!, { to: FRESH })).tx.from.toLowerCase()).toBe(p.stealthAddress.toLowerCase());
+    }
+  });
+
+  it('drops a tiny page size saved by an earlier version', async () => {
+    const c = chain();
+    const storage = memoryStorage();
+    const kit = createStealthWalletKit({ provider: c.provider, storage, account: ACCOUNT, chainId: 8453, startBlock: 10_000, pageSize: 1000 });
+
+    kit.unlock(SIG);
+    await kit.sync();
+    const key = Object.keys(storage.dump()).find((k) => k.endsWith(':cursor'))!.replace(/cursor$/, 'page');
+    storage.set(key, '1');
+    c.pay(ours.metaAddress, 1n, 19_101); // 900 blocks before the cursor
+    const r = await kit.sync();
+    expect(r.newPayments).toHaveLength(1);
+    expect(r.pages).toBe(1);
+
+    storage.set(key, '9'); // a real limit is kept, and blocks read before use at most 20 pages
+    expect((await kit.sync()).pages).toBe(20);
+  });
+
+  it('a node that refuses large pages: at most 20 pages for blocks read before, a skipped payment keeps its block', async () => {
+    const c = chain();
+    const p = c.pay(ours.metaAddress, 1n, 19_200);
+    let requests = 0;
+    const provider = {
+      async request(a: { method: string; params?: unknown[] }): Promise<unknown> {
+        if (a.method === 'eth_getLogs') {
+          const f = a.params![0] as { fromBlock: string; toBlock: string };
+          if (Number(f.toBlock) - Number(f.fromBlock) + 1 > cap) throw new Error('block range too large');
+          requests++;
+        }
+        return c.provider.request(a);
+      },
+    };
+    let cap = 1000;
+    const kit = createStealthWalletKit({ provider, storage: memoryStorage(), account: ACCOUNT, chainId: 8453, startBlock: 10_000, pageSize: 1000 });
+
+    kit.unlock(SIG);
+    expect((await kit.sync()).newPayments).toHaveLength(1);
+    c.logs.push({ ...c.logs[0]!, blockNumber: `0x${(20_003).toString(16)}` }); // announced again
+    c.setHead(20_005);
+    cap = 10;
+    requests = 0;
+    const r = await kit.sync();
+    expect(r.scannedTo).toBe(20_005);
+    expect(requests).toBeLessThanOrEqual(22);
+    expect(await kit.payments()).toEqual([expect.objectContaining({ stealthAddress: p.stealthAddress, blockNumber: 19_200 })]);
+  });
+
+  it('rereadBlocks: 0 turns it off, never before startBlock, the cursor never moves back, bad values are rejected', async () => {
+    const c = chain();
+    const storage = memoryStorage();
+    const base = { provider: c.provider, storage, account: ACCOUNT };
+    const kit = createStealthWalletKit({ ...base, startBlock: 19_990 });
+
+    kit.unlock(SIG);
+    await kit.sync();
+    c.pay(ours.metaAddress, 1n, 19_980); // before startBlock
+    c.setHead(19_995); // a node behind the cursor
+    expect((await kit.sync()).newPayments).toHaveLength(0);
+    expect(Object.entries(storage.dump()).find(([k]) => k.endsWith(':cursor'))![1]).toBe('20001');
+
+    c.pay(ours.metaAddress, 1n, 20_000);
+    const off = createStealthWalletKit({ ...base, startBlock: 19_990, rereadBlocks: 0 });
+    off.unlock(SIG);
+    expect((await off.sync()).newPayments).toHaveLength(0);
+    expect((await kit.sync()).newPayments).toHaveLength(1);
+
+    for (const rereadBlocks of [-1, 1.5, NaN]) expect(() => createStealthWalletKit({ ...base, startBlock: 0, rereadBlocks })).toThrow(StealthError);
+  });
+
   it('prepareSweep returns the one-time key and an unsigned tx with estimated gas, never a flat 21000', async () => {
     const c = chain();
     const p = c.pay(ours.metaAddress, 10n ** 16n, 10_100);

@@ -4,7 +4,9 @@ import { normalizeMeta, type StealthKeys } from "./meta.js";
 import { parsePayLink, type ParsedPayLink, type PayLinkChain } from "./paylink.js";
 import {
   MAX_GETLOGS_BLOCKS,
+  MIN_SAVED_PAGE,
   PAY_LINK_SCAN_MAX_PAGES,
+  defaultRereadBlocks,
   payLinkScanConfig,
   payLinkScanFilter,
   payLinkScanStart,
@@ -27,7 +29,7 @@ export type PayLinkScanState = {
   recipient: string;
   /** First block of the scanned range. */
   from: number;
-  /** Last block fully read, or null when nothing has been read yet. The next run starts at lastBlock + 1. */
+  /** Last block asked for, or null when nothing has been read yet. The next run continues at lastBlock + 1 and reads the last `rereadBlocks` again. */
   lastBlock: number | null;
   /** Announcements that belong to these keys (public fields only); payments are re-derived from them. */
   found: ParsedAnnouncement[];
@@ -60,7 +62,7 @@ export type ScanPayLinkRateLimit = {
 };
 
 export type ScanPayLinkOptions = {
-  /** Cursor from an earlier run (result.state). Continues at lastBlock + 1. */
+  /** Cursor from an earlier run (result.state). Continues at lastBlock + 1, after reading the last `rereadBlocks` again. */
   cursor?: PayLinkScanState | null;
   /** Explicit first block (default: payLinkScanStart for the chain, or the cursor). */
   fromBlock?: string | number | bigint;
@@ -70,6 +72,12 @@ export type ScanPayLinkOptions = {
   days?: number | null;
   /** eth_getLogs pages per run (default 40, as /r-scan). */
   maxPages?: number;
+  /**
+   * Blocks before the cursor that a resumed run reads again. Default: 3 minutes of blocks on the link's chain, at least
+   * 64. A node a little behind the head may return the logs it has without an error, and a reorg can replace the last
+   * blocks; a payment there would otherwise never be found. Uses at most half of `maxPages`. 0 turns it off.
+   */
+  rereadBlocks?: number;
   /** Pause between pages in ms (default 0). */
   pauseMs?: number;
   /** Retries per RPC call after a rate limit (default 5). */
@@ -132,10 +140,12 @@ export function isRateLimitError(e: unknown): boolean {
  * True when a public RPC refuses eth_getLogs because the block range or the result set is too big:
  * "block range too large", "too many results", "query returned more than 10000 results",
  * "exceed maximum block range", "Log response size exceeded" and similar. Checked before rate limits.
+ * False for "block range extends beyond current head block": that node is behind the head, and a smaller page does not help.
  */
 export function isRangeTooLargeError(e: unknown): boolean {
   const o = (e ?? {}) as { message?: unknown; data?: unknown };
   const m = String(typeof o.message === "string" ? o.message : e) + " " + (typeof o.data === "string" ? o.data : "");
+  if (/beyond (the )?(current|latest)\b/iu.test(m)) return false;
   return /block range|range (is )?too (large|big|wide)|range limit|too many (results|logs)|more than \d+ (results|logs)|exceeds? (the )?max(imum)? (block )?range|response size|result(s)? (set )?(is )?too large|limit of \d+ (results|logs)/iu.test(m);
 }
 
@@ -163,6 +173,9 @@ function toBlock(v: string | number | bigint, what: string): number {
 function rpcCall(rpc: Rpc, method: string, params: unknown[]): Promise<unknown> {
   return typeof rpc === "function" ? rpc({ method, params }) : rpc.request({ method, params });
 }
+
+const announcementKey = (a: Pick<ParsedAnnouncement, "stealthAddress" | "metadata" | "caller">): string =>
+  `${a.stealthAddress}|${a.metadata}|${a.caller}`.toLowerCase();
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -208,6 +221,8 @@ export async function scanPayLink(
   }
   const maxPages = opts.maxPages ?? PAY_LINK_SCAN_MAX_PAGES;
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new Error("maxPages must be an integer >= 1");
+  const reread = opts.rereadBlocks ?? defaultRereadBlocks(cfg);
+  if (!Number.isSafeInteger(reread) || reread < 0) throw new Error("rereadBlocks must be an integer >= 0");
   const retries = Math.max(0, Math.floor(opts.retries ?? 5));
   const backoffMs = Math.max(0, opts.backoffMs ?? 1000);
   const maxBackoffMs = Math.max(backoffMs, opts.maxBackoffMs ?? 30_000);
@@ -280,18 +295,28 @@ export async function scanPayLink(
     state = { v: 1, chain: cfg.key, recipient, from: start, lastBlock: null, found: state?.found ?? [] };
     if (kept !== undefined) state.pageSize = kept;
   }
+  if (state.lastBlock !== null && state.pageSize !== undefined && state.pageSize < MIN_SAVED_PAGE) delete state.pageSize;
 
   const seenKeys = new Set<string>();
   const countByAddress = new Map<string, number>();
   const foundAddresses = new Set<string>();
   for (const f of state.found) {
     const addr = f.stealthAddress.toLowerCase();
-    seenKeys.add(`${addr}|${f.metadata.toLowerCase()}|${f.caller.toLowerCase()}`);
+    seenKeys.add(announcementKey(f));
     countByAddress.set(addr, (countByAddress.get(addr) ?? 0) + 1);
     foundAddresses.add(addr);
   }
 
-  let a = state.lastBlock === null ? state.from : state.lastBlock + 1;
+  // At most half of this run's pages go to blocks read before, so a run with tiny pages still moves forward.
+  const resumeAt = (s: PayLinkScanState): number => {
+    if (s.lastBlock === null) return s.from;
+    const budget = Math.floor((maxPages * Math.min(cfg.logRange, s.pageSize ?? cfg.logRange)) / 2);
+    return Math.max(s.from, s.lastBlock + 1 - Math.min(reread, budget));
+  };
+  let a = resumeAt(state);
+  // Known announcements from the blocks read again: a reorg may have moved one to another block.
+  const movable = new Map<string, ParsedAnnouncement>();
+  for (const f of state.found) if (Number(f.blockNumber) >= a) movable.set(announcementKey(f), f);
   let pages = 0;
   let checked = 0;
   while (a <= head && pages < maxPages) {
@@ -306,6 +331,10 @@ export async function scanPayLink(
         throw new PayLinkScanError(`eth_getLogs refused even a 1 block page at ${a}: ${res.range}`, state);
       }
       state.pageSize = Math.max(1, Math.floor(tried / 2));
+      const next = Math.max(a, resumeAt(state));
+      // Announcements in blocks this skips are not read again, so a later copy must not count as a move.
+      for (const [k, f] of movable) if (Number(f.blockNumber) >= a && Number(f.blockNumber) < next) movable.delete(k);
+      a = next;
       shrunk += 1;
       continue;
     }
@@ -321,8 +350,17 @@ export async function scanPayLink(
       // and sets metadataConflict without allowing unbounded memory or O(n^2) CPU growth under spam.
       const addr = hit.stealthAddress.toLowerCase();
       for (const obs of hit.announcements) {
-        const key = `${addr}|${obs.metadata.toLowerCase()}|${obs.caller.toLowerCase()}`;
-        if (seenKeys.has(key)) continue;
+        const key = announcementKey({ ...obs, stealthAddress: addr });
+        if (seenKeys.has(key)) {
+          const known = movable.get(key);
+          if (known) {
+            known.blockNumber = obs.blockNumber;
+            known.txHash = obs.txHash;
+            known.logIndex = obs.logIndex;
+            movable.delete(key);
+          }
+          continue;
+        }
         const count = countByAddress.get(addr) ?? 0;
         if (count >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
         seenKeys.add(key);
@@ -336,7 +374,7 @@ export async function scanPayLink(
         });
       }
     }
-    state.lastBlock = g;
+    state.lastBlock = Math.max(state.lastBlock ?? g, g);
     pages += 1;
     opts.onProgress?.({ from: a, to: g, head, checked, found: foundAddresses.size });
     a = g + 1;

@@ -90,6 +90,25 @@ export function payLinkScanConfig(chain?: string | number | PayLinkChain | { cha
   return PAY_LINK_SCAN[payLinkChain(c).key];
 }
 
+/**
+ * Blocks before the cursor that a resumed scan reads again: 3 minutes at the chain's block time, and at least 64.
+ * A node can be a little behind the head it is asked for (a matter of time, so of more blocks on a faster chain), and
+ * Ethereum can still replace its last 64 blocks. Block times: Ethereum 12 s, Base 0.2 s, Arbitrum 0.25 s, Robinhood 0.1 s.
+ */
+const REREAD_BLOCKS: Readonly<Record<PayLinkChain["key"], number>> = Object.freeze({ eth: 64, base: 900, arb: 720, rh: 1_800 });
+
+/** Default of the `rereadBlocks` option for a chain key, alias or id. Unknown chains get the 64 of Ethereum. */
+export function defaultRereadBlocks(chain?: Parameters<typeof payLinkScanConfig>[0]): number {
+  return REREAD_BLOCKS[payLinkScanConfig(chain).key];
+}
+
+/**
+ * A saved page size below this is dropped, and the size is learned again. The smallest range limit of a known provider
+ * is 5 blocks, so halving a refused page stops at 3 or more. Smaller sizes come from versions that read "block range
+ * extends beyond current head block" as a range that is too large.
+ */
+export const MIN_SAVED_PAGE = 3;
+
 function toInt(v: string | number | bigint, what: string): number {
   const n = typeof v === "string" ? Number(BigInt(v)) : Number(v);
   if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${what} must be a block number >= 0`);

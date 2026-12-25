@@ -129,7 +129,7 @@ test("resume: maxPages stops early, the JSON cursor continues at lastBlock + 1 w
   const saved = JSON.parse(JSON.stringify(r1.state));
 
   const m2 = mockRpc(f.head, f.logs);
-  const r2 = await scanPayLink(f.p, f.keys, m2.rpc, { cursor: saved, maxPages: 100, sleep: noSleep });
+  const r2 = await scanPayLink(f.p, f.keys, m2.rpc, { cursor: saved, maxPages: 100, sleep: noSleep, rereadBlocks: 0 });
   assert.equal(r2.done, true);
   assert.equal(Number(BigInt(m2.getLogsCalls()[0]!.fromBlock)), r1.state.lastBlock! + 1);
   assert.deepEqual([...m1.getLogsCalls(), ...m2.getLogsCalls()], payLinkScanPages("base", { fromBlock: f.start, toBlock: f.head, maxPages: 100 }));
@@ -139,17 +139,145 @@ test("resume: maxPages stops early, the JSON cursor continues at lastBlock + 1 w
 
   // Running again on a finished cursor reads nothing and finds no duplicate.
   const m3 = mockRpc(f.head, f.logs);
-  const r3 = await scanPayLink(f.p, f.keys, m3.rpc, { cursor: r2.state, sleep: noSleep });
+  const r3 = await scanPayLink(f.p, f.keys, m3.rpc, { cursor: r2.state, sleep: noSleep, rereadBlocks: 0 });
   assert.equal(m3.getLogsCalls().length, 0);
   assert.equal(r3.done, true);
   assert.equal(r3.payments.length, 2);
 
   // New blocks later: only the new range is read.
   const m4 = mockRpc(f.head + 120_000, f.logs);
-  const r4 = await scanPayLink(f.p, f.keys, m4.rpc, { cursor: r2.state, sleep: noSleep });
+  const r4 = await scanPayLink(f.p, f.keys, m4.rpc, { cursor: r2.state, sleep: noSleep, rereadBlocks: 0 });
   assert.equal(Number(BigInt(m4.getLogsCalls()[0]!.fromBlock)), f.head + 1);
   assert.equal(m4.getLogsCalls().length, Math.ceil(120_000 / MAX_GETLOGS_BLOCKS));
   assert.equal(r4.payments.length, 2);
+});
+
+/** A payment to `keys` in `block`, as a chain log. */
+function paymentLog(keys: ReturnType<typeof generateStealthKeys>, block: number): ChainLog {
+  const pay = preparePayment({ metaAddress: keys.metaAddress, amountWei: 7n });
+  return { ...logFromAnnounce(pay.announceTx.data, "0x" + "44".repeat(20), block), address: ANNOUNCER };
+}
+
+test("read again: a payment that a node behind the head left out is found by the next run, on every chain", async () => {
+  const keys = generateStealthKeys();
+  const head = 600_000_000;
+  // 3 minutes of blocks, at least 64: the oldest block the next run still reads again, and the one before it.
+  for (const [chain, depth] of [["eth", 64], ["base", 900], ["arb", 720], ["rh", 1_800]] as const) {
+    for (const [block, found] of [[head, 1], [head - depth + 1, 1], [head - depth, 0]] as const) {
+      const log = paymentLog(keys, block);
+      const r1 = await scanPayLink(chain, keys, mockRpc(head, []).rpc, { fromBlock: head - 5_000, sleep: noSleep }); // no error, no payment
+      assert.equal(r1.done, true);
+      assert.equal(r1.payments.length, 0);
+      const r2 = await scanPayLink(chain, keys, mockRpc(head + 3, [log]).rpc, { cursor: r1.state, sleep: noSleep });
+      assert.equal(r2.payments.length, found, `${chain} ${head - block}`);
+      assert.equal(r2.state.lastBlock, head + 3);
+      // Read again and again: still one payment, one announcement.
+      const r3 = await scanPayLink(chain, keys, mockRpc(head + 3, [log]).rpc, { cursor: r2.state, sleep: noSleep });
+      assert.equal(r3.payments.length, found);
+      assert.equal(r3.state.found.length, found);
+    }
+  }
+  const r1 = await scanPayLink("eth", keys, mockRpc(head, []).rpc, { fromBlock: head - 100, sleep: noSleep });
+  const off = await scanPayLink("eth", keys, mockRpc(head + 3, [paymentLog(keys, head)]).rpc, { cursor: r1.state, sleep: noSleep, rereadBlocks: 0 });
+  assert.equal(off.payments.length, 0);
+});
+
+test("read again: never before the range, never back, always forward with tiny pages, bad values rejected", async () => {
+  const keys = generateStealthKeys();
+  const head = 1_000_000;
+  const { state } = await scanPayLink("base", keys, mockRpc(head, []).rpc, { fromBlock: head - 10, sleep: noSleep });
+  const m = mockRpc(head + 1, []);
+  await scanPayLink("base", keys, m.rpc, { cursor: state, sleep: noSleep });
+  assert.equal(Number(m.getLogsCalls()[0]!.fromBlock), head - 10);
+
+  const behind = await scanPayLink("base", keys, mockRpc(head - 4, []).rpc, { cursor: state, sleep: noSleep });
+  assert.equal(behind.state.lastBlock, head);
+
+  // The node accepts at most `cap` blocks per page. Every run moves forward, with and without a saved page size.
+  for (const cap of [1, 5, 10]) {
+    let s = (await scanPayLink("base", keys, mockRpc(head, []).rpc, { fromBlock: head - 2_000, sleep: noSleep })).state;
+    for (const maxPages of [1, 2, 40]) {
+      const r = await scanPayLink("base", keys, cappedRpc(head + 5_000, [], cap).rpc, { cursor: s, maxPages, sleep: noSleep });
+      assert.equal(r.pages, maxPages);
+      assert.ok(r.state.lastBlock! > s.lastBlock!, `cap ${cap}, maxPages ${maxPages}`);
+      s = JSON.parse(JSON.stringify(r.state));
+    }
+  }
+  for (const rereadBlocks of [-1, 1.5, NaN]) {
+    await assert.rejects(scanPayLink("base", keys, mockRpc(head, []).rpc, { rereadBlocks }), /rereadBlocks/);
+  }
+});
+
+test("read again: a payment that a reorg moved is reported at its new block, a later copy changes nothing", async () => {
+  const keys = generateStealthKeys();
+  const head = 1_000_000;
+  const log = paymentLog(keys, head - 2);
+  const at = (block: number, logIndex: number): ChainLog => ({
+    ...log, blockNumber: "0x" + block.toString(16), transactionHash: "0x" + block.toString(16).padStart(64, "a"), logIndex: "0x" + logIndex.toString(16),
+  });
+  const first = await scanPayLink("base", keys, mockRpc(head, [log]).rpc, { fromBlock: head - 100, sleep: noSleep });
+  assert.equal(first.payments[0]!.blockNumber, head - 2);
+
+  for (const block of [head + 1, head - 5]) {
+    const cursor = JSON.parse(JSON.stringify(first.state));
+    const r = await scanPayLink("base", keys, mockRpc(head + 10, [at(block, 3), at(head + 8, 0)]).rpc, { cursor, sleep: noSleep });
+    assert.equal(r.payments.length, 1);
+    assert.equal(r.state.found.length, 1);
+    const { blockNumber, txHash, logIndex, metadataConflict, stealthPrivateKey } = r.payments[0]!;
+    assert.deepEqual([blockNumber, txHash, logIndex, metadataConflict], [block, at(block, 3).transactionHash, 3, false]);
+    assert.equal(addr(stealthPrivateKey).toLowerCase(), r.payments[0]!.stealthAddress.toLowerCase());
+  }
+  // Not moved: the original stays, although the same caller announced it again later.
+  const copy = await scanPayLink("base", keys, mockRpc(head + 10, [log, at(head + 8, 0)]).rpc, { cursor: first.state, sleep: noSleep });
+  assert.equal(copy.payments[0]!.blockNumber, head - 2);
+
+  // The same when the node refuses the page and the run skips the block of the original.
+  const old = paymentLog(keys, head - 800);
+  const known = await scanPayLink("base", keys, mockRpc(head, [old]).rpc, { fromBlock: head - 2_000, sleep: noSleep });
+  const again = { ...old, blockNumber: "0x" + (head + 3).toString(16) };
+  const skipped = await scanPayLink("base", keys, cappedRpc(head + 10, [old, again], 10).rpc, { cursor: known.state, sleep: noSleep });
+  assert.equal(skipped.payments[0]!.blockNumber, head - 800);
+});
+
+test("read again: a cursor with a tiny page size from an earlier version gets the full window and normal pages", async () => {
+  const keys = generateStealthKeys();
+  const head = 600_000_000;
+  for (const [chain, depth] of [["eth", 64], ["base", 900], ["arb", 720], ["rh", 1_800]] as const) {
+    const { state } = await scanPayLink(chain, keys, mockRpc(head, []).rpc, { fromBlock: head - 5_000, sleep: noSleep });
+    for (const pageSize of [1, 2]) {
+      const m = mockRpc(head + 3, [paymentLog(keys, head - depth + 1)]);
+      const r = await scanPayLink(chain, keys, m.rpc, { cursor: { ...state, pageSize }, sleep: noSleep });
+      assert.equal(r.payments.length, 1, `${chain} ${pageSize}`);
+      assert.equal(r.pages, 1);
+      assert.equal(r.state.pageSize, undefined);
+    }
+  }
+  // A size learned from a node with a real limit is kept.
+  const { state } = await scanPayLink("base", keys, mockRpc(head, []).rpc, { fromBlock: head - 5_000, sleep: noSleep });
+  for (const cap of [5, 10]) {
+    const learned = await scanPayLink("base", keys, cappedRpc(head + 3, [], cap).rpc, { cursor: state, sleep: noSleep });
+    const r = await scanPayLink("base", keys, cappedRpc(head + 6, [], cap).rpc, { cursor: learned.state, sleep: noSleep });
+    assert.equal(r.shrunk, 0, `cap ${cap}`);
+    assert.equal(r.state.pageSize, learned.state.pageSize);
+  }
+});
+
+test("a node that answers 'beyond current head block' does not shrink the page; the cursor stays and the next run finds the payment", async () => {
+  const keys = generateStealthKeys();
+  const head = 1_000_000;
+  const log = paymentLog(keys, head);
+  const behind = mockRpc(head, [log], (method, _n, params) => {
+    if (method === "eth_getLogs" && Number((params[0] as PayLinkLogFilter).toBlock) > head - 2) {
+      throw Object.assign(new Error("block range extends beyond current head block"), { code: -32602 });
+    }
+  });
+  const err = await scanPayLink("arb", keys, behind.rpc, { fromBlock: head - 100, sleep: noSleep }).then(() => null, (e) => e);
+  assert.ok(err instanceof PayLinkScanError);
+  assert.equal(err.state!.pageSize, undefined);
+  assert.equal(err.state!.lastBlock, null);
+  const r = await scanPayLink("arb", keys, mockRpc(head + 5, [log]).rpc, { cursor: err.state, sleep: noSleep });
+  assert.equal(r.pages, 1);
+  assert.equal(r.payments.length, 1);
 });
 
 test("rate limit: HTTP 429 is retried with exponential backoff, then the scan carries on", async () => {
@@ -189,7 +317,7 @@ test("rate limit that outlasts the retries returns the progress (stoppedBy rateL
   assert.equal(r1.payments.length, 1);
 
   const ok = mockRpc(f.head, f.logs);
-  const r2 = await scanPayLink(f.link, f.keys, ok.rpc, { cursor: r1.state, maxPages: 100, sleep: noSleep });
+  const r2 = await scanPayLink(f.link, f.keys, ok.rpc, { cursor: r1.state, maxPages: 100, sleep: noSleep, rereadBlocks: 0 });
   assert.equal(r2.done, true);
   assert.deepEqual(ok.getLogsCalls(), pages.slice(2));
   assert.equal(r2.payments.length, 2);
@@ -431,7 +559,7 @@ test("isRangeTooLargeError matches the common public RPC messages and is checked
     "Log response size exceeded. You can make eth_getLogs requests with up to a 2K block range",
     "Block range limit exceeded",
   ]) assert.equal(isRangeTooLargeError(new Error(msg)), true, msg);
-  for (const msg of ["429 Too Many Requests", "execution reverted", "header not found"]) {
+  for (const msg of ["429 Too Many Requests", "execution reverted", "header not found", "block range extends beyond current head block", "requested block range [9,9] is beyond latest executed block"]) {
     assert.equal(isRangeTooLargeError(new Error(msg)), false, msg);
   }
 });
