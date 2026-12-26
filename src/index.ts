@@ -100,6 +100,7 @@ export {
   PAY_LINK_HOST,
   PAY_LINK_MAX_ETH,
   PAY_LINK_NOTE_MAX,
+  UnsupportedChainError,
   buildPayLink,
   parsePayLink,
   parsePayLinkAmount,

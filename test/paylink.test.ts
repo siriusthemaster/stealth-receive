@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   PAY_LINK_CHAINS,
+  UnsupportedChainError,
   WORKED_EXAMPLE,
   buildPayLink,
   deriveStealthAddress,
@@ -33,10 +34,14 @@ test("buildPayLink matches the live /r page byte for byte", () => {
   for (const v of built) assert.equal(buildPayLink(v.in[0], v.in[1]), v.link);
 });
 
-test("parsePayLink reads what the live /r page reads", () => {
+test("parsePayLink reads what the live /r page reads (and rejects unknown chains fail-closed)", () => {
   const parsed = LIVE.filter((v) => v.hash);
   assert.equal(parsed.length, 3);
   for (const v of parsed) {
+    if (String(v.hash).includes("c=solana")) {
+      assert.throws(() => parsePayLink(v.hash), UnsupportedChainError, v.hash);
+      continue;
+    }
     const got = parsePayLink(v.hash);
     const liveMeta = v.parsed.meta === null ? null : "0x" + String(v.parsed.meta).replace(/^0x/, "");
     assert.equal(got.metaAddress, liveMeta, v.hash);
@@ -83,26 +88,30 @@ test("amount rules match /r: > 0, <= 1 ETH, max 18 decimals", () => {
   assert.equal(buildPayLink(META, { amount: "" }), buildPayLink(META));
 });
 
-test("chain aliases and ids; unknown falls back to Ethereum like /r", () => {
+test("chain aliases and ids; empty defaults to Ethereum, unknown throws UnsupportedChainError", () => {
   assert.equal(payLinkChain("Base").key, "base");
   assert.equal(payLinkChain(42161).key, "arb");
   assert.equal(payLinkChain("0x1237").key, "rh");
   assert.equal(payLinkChain("robinhood-chain").name, "Robinhood Chain");
   assert.equal(payLinkChain("mainnet").id, 1);
-  assert.equal(payLinkChain("solana").key, "eth");
   assert.equal(payLinkChain(undefined).key, "eth");
+  assert.equal(payLinkChain("").key, "eth");
+  assert.equal(payLinkChain(null).key, "eth");
+  assert.throws(() => payLinkChain("solana"), UnsupportedChainError);
+  assert.throws(() => payLinkChain("optimism"), UnsupportedChainError);
+  assert.throws(() => payLinkChain(10), UnsupportedChainError);
+  assert.throws(() => payLinkChain("base-sepolia"), UnsupportedChainError);
 });
 
-test("a name that exists on Object.prototype is an unknown chain, so Ethereum, not an inherited property", () => {
-  // `c=constructor` or `c=__proto__` in a link someone else made. The lookups were `v in PAY_LINK_CHAINS` and `ALIASES[v]`, which find inherited names.
+test("a name that exists on Object.prototype is rejected as UnsupportedChainError, not an inherited property", () => {
+  // `c=constructor` or `c=__proto__` in a link someone else made.
   for (const name of ["constructor", "__proto__", "Constructor", " __PROTO__ "]) {
-    const chain = payLinkChain(name);
-    assert.equal(chain, PAY_LINK_CHAINS.eth, name);
-    assert.equal(parsePayLink(`#m=${META}&c=${name}`).chain, PAY_LINK_CHAINS.eth, name);
-    assert.equal(buildPayLink(META, { chain: name }), buildPayLink(META), `${name}: no c= is written for Ethereum`);
-    assert.deepEqual(payLinkScanConfig(name), payLinkScanConfig("eth"), name);
-    assert.deepEqual(payLinkScanFilter(name, { fromBlock: 1 }), payLinkScanFilter("eth", { fromBlock: 1 }), name);
-    assert.equal(payLinkScanStart(name, 100), payLinkScanStart("eth", 100), name);
+    assert.throws(() => payLinkChain(name), UnsupportedChainError, name);
+    assert.throws(() => parsePayLink(`#m=${META}&c=${name}`), UnsupportedChainError, name);
+    assert.throws(() => buildPayLink(META, { chain: name }), UnsupportedChainError, name);
+    assert.throws(() => payLinkScanConfig(name), UnsupportedChainError, name);
+    assert.throws(() => payLinkScanFilter(name, { fromBlock: 1 }), UnsupportedChainError, name);
+    assert.throws(() => payLinkScanStart(name, 100), UnsupportedChainError, name);
   }
   // the real aliases and keys still resolve
   assert.equal(payLinkChain("arbitrum").key, "arb");
