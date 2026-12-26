@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ethereum-rpc.publicnode.com https://cloudflare-eth.com http://127.0.0.1:*;" />
+  <title>ephemeral - Offline Dark-Sweep Recovery (IPFS Pinnable)</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    body { margin: 0; padding: 24px; background: #090b10; color: #e8edf5; }
+    .card { max-width: 760px; margin: 0 auto; border: 1px solid #222938; border-radius: 12px; padding: 20px; background: #10141f; }
+    h1 { margin: 0 0 8px; font-size: 18px; }
+    p { color: #9aa7bd; font-size: 13px; line-height: 1.5; }
+    label { display: block; margin-top: 12px; font-size: 12px; color: #b8c4d9; }
+    input, select, button { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; border-radius: 8px; border: 1px solid #2b354a; background: #0b0e16; color: #e8edf5; font-family: inherit; font-size: 13px; }
+    button { background: #1c2942; cursor: pointer; font-weight: 600; margin-top: 16px; }
+    .status { margin-top: 16px; padding: 12px; border-radius: 8px; background: #0b0e16; border: 1px solid #233049; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>ephemeral Offline Dark-Sweep Recovery</h1>
+    <p>Single-file, zero-dependency, IPFS-pinnable recovery console. Zero external scripts, fonts, or CDNs. Strict RPC host allowlist enforced. Use this to construct direct <code>rescue(address,address,uint256)</code> or <code>sweepDirect(address,address,uint256)</code> calldata with zero relayer dependency.</p>
+
+    <label for="rpc">Allowed RPC Endpoint (strict host allowlist)</label>
+    <select id="rpc">
+      <option value="http://127.0.0.1:8545">http://127.0.0.1:8545 (Local Node / Anvil)</option>
+      <option value="https://ethereum-rpc.publicnode.com">https://ethereum-rpc.publicnode.com</option>
+      <option value="https://cloudflare-eth.com">https://cloudflare-eth.com</option>
+    </select>
+
+    <label for="fn">Recovery Function</label>
+    <select id="fn">
+      <option value="rescue">rescue(address token, address to, uint256 amount) [0x20ff430b]</option>
+      <option value="sweepDirect">sweepDirect(address token, address destination, uint256 amount) [0xe646e14a]</option>
+    </select>
+
+    <label for="vault">DarkSweepVault Contract Address</label>
+    <input id="vault" placeholder="0x..." />
+
+    <label for="token">Token Address (0x0000000000000000000000000000000000000000 for ETH)</label>
+    <input id="token" value="0x0000000000000000000000000000000000000000" />
+
+    <label for="to">Destination Address (Cold Wallet / Treasury)</label>
+    <input id="to" placeholder="0x..." />
+
+    <label for="amount">Amount in Wei (base-10 integer)</label>
+    <input id="amount" placeholder="1000000000000000000" />
+
+    <button id="buildBtn" type="button">Verify Allowlist &amp; Build Direct Recovery Calldata</button>
+    <div id="status" class="status">Status: IDLE</div>
+  </div>
+
+<script>
+(() => {
+  const ALLOWED_HOSTS = new Set(["127.0.0.1", "ethereum-rpc.publicnode.com", "cloudflare-eth.com"]);
+  const SELECTORS = {
+    rescue: "0x20ff430b",      // keccak256("rescue(address,address,uint256)")[0..4]
+    sweepDirect: "0xe646e14a", // keccak256("sweepDirect(address,address,uint256)")[0..4]
+  };
+  const statusEl = document.getElementById("status");
+
+  function assertAllowedUrl(rawUrl) {
+    const parsed = new URL(rawUrl);
+    if (!ALLOWED_HOSTS.has(parsed.hostname)) {
+      throw new Error("Blocked by strict host allowlist: " + parsed.hostname);
+    }
+    return parsed.toString();
+  }
+
+  function isHexAddress(v) {
+    return /^0x[0-9a-fA-F]{40}$/.test(v.trim());
+  }
+
+  function pad32Hex(hexNoPrefix) {
+    return hexNoPrefix.toLowerCase().padStart(64, "0");
+  }
+
+  function encodeCalldata(fnName, token, to, amountWeiStr) {
+    const sel = SELECTORS[fnName];
+    if (!sel) throw new Error("Unknown function: " + fnName);
+    if (!/^[0-9]+$/.test(amountWeiStr)) throw new Error("Amount must be a base-10 non-negative integer in wei");
+    const amt = BigInt(amountWeiStr);
+    if (amt <= 0n || amt >= (1n << 256n)) throw new Error("Amount out of uint256 range (must be > 0)");
+    return sel + pad32Hex(token.slice(2)) + pad32Hex(to.slice(2)) + pad32Hex(amt.toString(16));
+  }
+
+  document.getElementById("buildBtn").addEventListener("click", () => {
+    try {
+      const rpc = assertAllowedUrl(document.getElementById("rpc").value);
+      const fnName = document.getElementById("fn").value;
+      const vault = document.getElementById("vault").value.trim();
+      const token = document.getElementById("token").value.trim();
+      const to = document.getElementById("to").value.trim();
+      const amount = document.getElementById("amount").value.trim();
+      if (!isHexAddress(vault) || !isHexAddress(token) || !isHexAddress(to)) {
+        statusEl.textContent = "Status: Enter valid 20-byte 0x addresses for vault, token, and destination.";
+        return;
+      }
+      const calldata = encodeCalldata(fnName, token, to, amount);
+      statusEl.textContent =
+        "Status: READY (offline verified)\n" +
+        "Allowed RPC: " + rpc + "\n" +
+        "To (DarkSweepVault): " + vault + "\n" +
+        "Function: " + fnName + " (" + SELECTORS[fnName] + ")\n" +
+        "Calldata: " + calldata + "\n" +
+        "Mode: Own-wallet direct transaction (zero relayer dependency).";
+    } catch (err) {
+      statusEl.textContent = "Status: BLOCKED - " + (err && err.message ? err.message : String(err));
+    }
+  });
+})();
+</script>
+</body>
+</html>

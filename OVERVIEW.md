@@ -63,3 +63,4 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/wallet-kit.test.ts` | Wallet kit | High-level wallet sync, storage, and sweep preparation |
 | `test/pq/zack-security.test.ts` | Security regressions | Explicit sweep destination, null `eth_getLogs` rejection, wallet-kit cursor bound to chain and schemes |
 | `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |
+| `test/whale-compliance-recovery.test.ts` | Whale compliance & recovery | View-key Merkle compliance export, CSV formula guard, monotonic dual-finish tracker, offline IPFS recovery HTML |
