@@ -100,6 +100,7 @@ export {
   PAY_LINK_HOST,
   PAY_LINK_MAX_ETH,
   PAY_LINK_NOTE_MAX,
+  UnsupportedChainError,
   buildPayLink,
   parsePayLink,
   parsePayLinkAmount,
@@ -174,3 +175,16 @@ export {
   type SafeSyncStorage,
   type SyncStorageLike,
 } from "./safeStorage.js";
+export {
+  buildComplianceBundle,
+  computeReceiptsRoot,
+  exportComplianceCsv,
+  type ComplianceBundle,
+  type StealthReceipt,
+} from "./compliance.js";
+export {
+  DualFinishTracker,
+  type PaymentRecord,
+  type StorageLike,
+  type SweepStage,
+} from "./dual-finish.js";

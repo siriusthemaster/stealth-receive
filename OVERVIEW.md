@@ -31,6 +31,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/rpc-gateway.test.ts` | RPC gateway failover | Primary node, fast-evict on stalled/429/-32005, hedged racing fallback, strict chainId validation |
 | `test/safe-storage.test.ts` | Privacy-browser storage guards | `try/catch` wrappers for `localStorage`, `indexedDB`, and `KitStorage` with in-memory fallback |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
+| `test/audit-med05-med06.test.ts` | Audit hardening (MED-05/06) | Strict pay-link chain validation, Scheme 1 scalar reduction/zero-key guard, PR #494 zero-outbound derivation invariant |
 
 ## Post-Quantum / ERC-8441 scheme 3 suites (`vitest`)
 
@@ -53,6 +54,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/receive-flow.test.ts` | Receive flow | Full recipient setup, publish, scan, claim flow |
 | `test/pq/receiver-sdk.test.ts` | Receiver SDK | High-level receiver facade |
 | `test/pq/receiver.test.ts` | Key-holding receiver handle | `createReceiver`, `close()` zeroization, scan benchmark |
+| `test/pq/regression-hex-multicall-lock-fork.test.ts` | Input, batch and lock regressions | Odd-length hex rejected, string schemeId never matches, `safeLogNumber` hex vs decimal, failed account-facts or balance leg never reported as stated, `lock()` effective before the next call |
 | `test/pq/retired-suite.test.ts` | Retired suites | Rejection of retired/downgraded suite IDs |
 | `test/pq/schemeid-normalize.test.ts` | Scheme ID normalization | Rejects non-uint256 scheme IDs with skip instead of throw |
 | `test/pq/scanner.test.ts` | Announcement scanner | Batch scanning, view-tag rejection, false-positive handling |
@@ -65,3 +67,4 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/wallet-kit.test.ts` | Wallet kit | High-level wallet sync, storage, and sweep preparation |
 | `test/pq/zack-security.test.ts` | Security regressions | Explicit sweep destination, null `eth_getLogs` rejection, wallet-kit cursor bound to chain and schemes |
 | `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |
+| `test/whale-compliance-recovery.test.ts` | Whale compliance & recovery | View-key Merkle compliance export, CSV formula guard, monotonic dual-finish tracker, offline IPFS recovery HTML |

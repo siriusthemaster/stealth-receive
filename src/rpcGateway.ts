@@ -96,7 +96,6 @@ function abortAfter(ms: number, parent?: AbortSignal): { signal: AbortSignal; cl
     parent.addEventListener("abort", onParentAbort, { once: true });
   }
   const timer = setTimeout(() => ctrl.abort(new Error(`RPC timeout after ${ms}ms`)), Math.max(1, ms));
-  (timer as { unref?: () => void }).unref?.();
   return {
     signal: ctrl.signal,
     cleanup: () => {
@@ -357,7 +356,6 @@ export class RpcGateway {
 
       launch(urls[0]!);
       hedgeTimer = setTimeout(startFallbacks, Math.max(1, this.hedgeDelayMs));
-      (hedgeTimer as { unref?: () => void }).unref?.();
     });
   }
 

@@ -6,6 +6,7 @@ import {
   ANNOUNCEMENT_TOPIC,
   ANNOUNCER,
   PAY_LINK_CHAINS,
+  UnsupportedChainError,
   MAX_GETLOGS_BLOCKS,
   PAY_LINK_SCAN,
   PAY_LINK_SCAN_MAX_PAGES,
@@ -112,7 +113,7 @@ test("payLinkScanConfig accepts keys, aliases, ids and parsed pay links", () => 
   assert.equal(payLinkScanConfig(8453).key, "base");
   assert.equal(payLinkScanConfig("0x1237").key, "rh");
   assert.equal(payLinkScanConfig(undefined).key, "eth");
-  assert.equal(payLinkScanConfig("solana").key, "eth");
+  assert.throws(() => payLinkScanConfig("solana"), UnsupportedChainError);
   const keys = generateStealthKeys();
   const p = parsePayLink(buildPayLink(keys.metaAddress, { chain: "rh" }));
   assert.equal(payLinkScanConfig(p).key, "rh");
