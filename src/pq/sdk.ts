@@ -111,7 +111,7 @@ export function masterKeyCandidatesFromSignature(signature: Bytes): Uint8Array[]
 }
 
 export type PqKeys = {
-  /** Public meta-address, `0x` + 2500 hex digits (1250 bytes). Safe to share. */
+  /** Public meta-address, `0x` + 3268 hex digits (1634 bytes). Safe to share. */
   metaAddress: Hex;
   /** `st:eth:0x...` text form. */
   metaUri: string;
@@ -162,7 +162,7 @@ function describe(metaAddress: Uint8Array, masterKey: Uint8Array, trackingKey: U
 
 export type PreparedPqPayment = {
   stealthAddress: Hex;
-  /** `epk || ct`, 1121 bytes as hex. */
+  /** `epk || ct`, 1601 bytes as hex. */
   ephemeralPubKey: Hex;
   viewTag: number;
   metadata: Hex;
@@ -171,7 +171,7 @@ export type PreparedPqPayment = {
 };
 
 /**
- * Sender: a one-time address for a 1250-byte meta-address (hex, `st:eth:` URI or bytes), plus the two
+ * Sender: a one-time address for a 1634-byte meta-address (hex, `st:eth:` URI or bytes), plus the two
  * transactions (pay, then announce under schemeId 3). The meta-address passes the Section 2.2 checks
  * first. If it came from a commitment, use {@link resolveCommittedMetaAddress}, which also checks the hash.
  */
@@ -353,7 +353,7 @@ export function scanPqLogs(logs: Iterable<PqLog>, keys: PqScanKeys | (Scanner & 
 
 /**
  * ERC-8441 Section 4.2 for received bytes: `keccak256(bytes)` equals the commitment, and the bytes pass
- * the Section 2.2 checks (length 1250, both points compressed on secp256k1, `ek` passes FIPS 203).
+ * the Section 2.2 checks (length 1634, both points compressed on secp256k1, `ek` passes FIPS 203).
  * Throws `CommitmentMismatchError` or `StealthError`. Returns the decoded meta-address.
  */
 export function verifyCommittedMetaAddress(bytes: Bytes, commitment: Bytes): MetaAddress {

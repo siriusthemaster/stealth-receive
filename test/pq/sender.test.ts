@@ -5,14 +5,14 @@ import { checksumAddress } from '../../src/pq/curve.js';
 import { decodeMetaAddress, encodeMetaAddress } from '../../src/pq/meta.js';
 import { generateStealthAddress } from '../../src/pq/sender.js';
 import { deriveStealthAddress, deriveStealthKey } from '../../src/pq/stealth.js';
-import { acvp, b, section2 } from './vectors.js';
+import { b, section2 } from './vectors.js';
 
 const rows = section2.vectors;
 
 /** V3-09's keys with the ek of ACVP encapsulation tcId 26: the recipient V3-06 to V3-08 use. */
 function vectorRecipient(): Uint8Array {
   const keys = decodeMetaAddress(b(rows['V3-09'].expect.meta_address));
-  const ek = b(acvp.encapsulation.find((row) => row.tcId === 26)!.ek);
+  const ek = b(rows['V3-06'].given.parts.ek);
 
   return encodeMetaAddress({ ...keys, encapsulationKey: ek });
 }
@@ -50,7 +50,7 @@ describe('stealth key pair and address (V3-13, V3-16)', () => {
 describe('sender (V3-08)', () => {
   const testing = {
     ephemeralSecretKey: b(rows['V3-04'].given.esk),
-    encapsulationRandomness: b(acvp.encapsulation.find((row) => row.tcId === 26)!.m),
+    encapsulationRandomness: b(rows['V3-06'].given.m),
   };
 
   it('with the vector randomness gives the exact wire shape, view tag and address', () => {
@@ -69,7 +69,7 @@ describe('sender (V3-08)', () => {
     const first = generateStealthAddress(recipient);
     const second = generateStealthAddress(recipient);
 
-    expect(first.ephemeralPubKey.length).toBe(1121);
+    expect(first.ephemeralPubKey.length).toBe(1601);
     expect(first.ephemeralPubKey).not.toEqual(second.ephemeralPubKey);
     expect(first.stealthAddress).not.toBe(second.stealthAddress);
   });

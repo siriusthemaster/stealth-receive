@@ -1,6 +1,10 @@
 /**
  * Read-only roundtrip against the live ERC6538Commitments contract on Sepolia (public RPC, no keys,
  * no transactions). Set SKIP_LIVE=1 to skip when offline.
+ *
+ * The Sepolia registration used here predates the ML-KEM-1024 switch: its committed bytes are the
+ * historical 1250-byte ML-KEM-768 scheme 3 format. The commitment and log reads still hold, while the
+ * Section 2.2 checks now reject those bytes (a schemeId 3 meta-address is 1634 bytes).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +17,7 @@ import {
   encodeCommitHash,
   encodeCommitKeys,
   fetchCommittedBytes,
+  generatePqKeys,
   httpRpc,
   preparePqPayment,
   readCommitment,
@@ -72,7 +77,11 @@ live('live Sepolia ERC6538Commitments (read only)', () => {
     expect(found).not.toBeNull();
     expect(found!.bytes).toBe(META);
     expect(found!.log.transactionHash?.toLowerCase()).toBe(TX_KEYS);
-    expect(verifyCommittedMetaAddress(found!.bytes, found!.commitment).encapsulationKey).toHaveLength(1184);
+    // The registered bytes are the historical ML-KEM-768 scheme 3 format (1250 bytes). They match the
+    // commitment, but Section 2.2 under the ML-KEM-1024 default requires 1634 bytes, so they are rejected.
+    expect((found!.bytes.length - 2) / 2).toBe(1250);
+    expect(commitmentOfBytes(found!.bytes)).toBe(found!.commitment);
+    expect(() => verifyCommittedMetaAddress(found!.bytes, found!.commitment)).toThrow(/1634 bytes/);
   });
 
   it('chunked backward walk finds the same log', async () => {
@@ -82,12 +91,19 @@ live('live Sepolia ERC6538Commitments (read only)', () => {
   });
 
   it('resolves for a sender and the result is payable', async () => {
-    const resolved = await resolveCommittedMetaAddress(rpc, { registry: COMMITMENTS_SEPOLIA, registrant: REGISTRANT_KEYS, fromBlock: FROM_BLOCK, toBlock: TO_BLOCK });
+    // The log carries the historical 1250-byte bytes, so the sender-side resolver fails closed
+    // instead of returning a meta-address the ML-KEM-1024 payer cannot use.
+    await expect(
+      resolveCommittedMetaAddress(rpc, { registry: COMMITMENTS_SEPOLIA, registrant: REGISTRANT_KEYS, fromBlock: FROM_BLOCK, toBlock: TO_BLOCK }),
+    ).rejects.toThrow(/1634 bytes/);
 
-    expect(resolved?.source).toBe('log');
-    expect(resolved?.metaAddress).toBe(META);
+    // A current ML-KEM-1024 scheme 3 meta-address passes the same Section 4.2 checks and is payable.
+    const keys = generatePqKeys();
+    const meta = verifyCommittedMetaAddress(keys.metaAddress, keys.commitment);
 
-    const pay = preparePqPayment({ metaAddress: resolved!.metaAddress, amountWei: 1n });
+    expect(meta.encapsulationKey).toHaveLength(1568);
+
+    const pay = preparePqPayment({ metaAddress: keys.metaAddress, amountWei: 1n });
 
     expect(pay.stealthAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
   });
@@ -98,10 +114,9 @@ live('live Sepolia ERC6538Commitments (read only)', () => {
     expect(await fetchCommittedBytes(rpc, opts)).toBeNull();
     await expect(resolveCommittedMetaAddress(rpc, opts)).rejects.toThrow(StealthError);
 
-    const viaOutOfBand = await resolveCommittedMetaAddress(rpc, { ...opts, bytes: META });
-
-    expect(viaOutOfBand?.source).toBe('provided');
-    expect(viaOutOfBand?.commitment).toBe(COMMITMENT);
+    // Provided historical 1250-byte bytes match the commitment but fail Section 2.2 under ML-KEM-1024.
+    expect(commitmentOfBytes(META)).toBe(COMMITMENT);
+    await expect(resolveCommittedMetaAddress(rpc, { ...opts, bytes: META })).rejects.toThrow(/1634 bytes/);
 
     const tampered = META.slice(0, 200) + (META[200] === '0' ? '1' : '0') + META.slice(201);
 

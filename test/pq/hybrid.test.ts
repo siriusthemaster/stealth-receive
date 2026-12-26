@@ -230,7 +230,7 @@ describe('hybrid scan', () => {
       { topics: [ANNOUNCEMENT_TOPIC, word('9'), word('1'), word('2')], data: p3.log.data },
       { ...p3.log, data: '0x1234' },
       announcementLog(3, p3.address, '0x' + '11'.repeat(33), '0x00'),
-      announcementLog(1, p3.address, '0x' + '11'.repeat(1121), '0x00'),
+      announcementLog(1, p3.address, '0x' + '11'.repeat(1601), '0x00'),
     ];
     const receiver = createPqReceiver(keys.pq);
 
@@ -242,7 +242,7 @@ describe('hybrid scan', () => {
 describe('payer: pick the scheme from the registry', () => {
   const bob = generateHybridKeys({ master: `0x${'0b'.repeat(32)}` });
 
-  it('scheme of a meta-address: 1250 bytes is 3, 66 bytes is 1, anything else throws', () => {
+  it('scheme of a meta-address: 1634 bytes is 3, 66 bytes is 1, anything else throws', () => {
     expect(schemeOfMetaAddress(bob.pq.metaAddress)).toBe(3);
     expect(schemeOfMetaAddress(bob.pq.metaUri)).toBe(3);
     expect(schemeOfMetaAddress(bob.classic!.metaAddress)).toBe(1);
@@ -265,7 +265,7 @@ describe('payer: pick the scheme from the registry', () => {
     expect(p!.discovery).toBe('post-quantum-hybrid');
     expect(p!.note).toBeNull();
     expect(p!.announceTx.to).toBe('0x55649E01B5Df198D18D95b5cc5051630cfD45564');
-    expect(p!.ephemeralPubKey.length).toBe(2 + 1121 * 2);
+    expect(p!.ephemeralPubKey.length).toBe(2 + 1601 * 2);
     // announce(uint256 schemeId, ...): the first argument is 3
     expect(BigInt('0x' + p!.announceTx.data.slice(10, 74))).toBe(3n);
     expect(p!.sendTx.to.toLowerCase()).toBe(p!.stealthAddress.toLowerCase());
@@ -365,7 +365,7 @@ describe('recipient: registration under both schemes', () => {
     ]);
     expect(txs[0]!.data).toBe(encodeRegisterKeys1(k.classic!.metaAddress, 1));
     expect(BigInt('0x' + txs[1]!.data.slice(10, 74))).toBe(3n);
-    expect(txs[1]!.data.length).toBeGreaterThan(2 + 2 * 1250);
+    expect(txs[1]!.data.length).toBeGreaterThan(2 + 2 * 1634);
   });
 
   it('commitKeys instead of registerKeys for scheme 3 when a commitments registry is set; scheme 3 only without classic', () => {

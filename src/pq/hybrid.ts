@@ -1,5 +1,5 @@
 /**
- * Hybrid by default: ERC-8441 scheme 3 (ML-KEM-768 + secp256k1) first, ERC-5564 scheme 1 as the fallback.
+ * Hybrid by default: ERC-8441 scheme 3 (ML-KEM-1024 + secp256k1) first, ERC-5564 scheme 1 as the fallback.
  *
  * - Recipient: one set of keys for both schemes, registered side by side in ERC-6538 ({@link buildHybridRegistration}).
  * - Payer: {@link resolveRecipient} reads the registry and picks scheme 3 when the recipient has a valid scheme 3 key,
@@ -48,7 +48,7 @@ import type { Scanner } from './scanner.js';
 
 /** ERC-5564 scheme 1: secp256k1 ECDH. Classical-only discovery privacy. */
 export const SCHEME_CLASSIC = 1;
-/** ERC-8441 scheme 3: hybrid ML-KEM-768 + secp256k1. */
+/** ERC-8441 scheme 3: hybrid ML-KEM-1024 + secp256k1. */
 export const SCHEME_HYBRID = 3;
 /** Order of preference for a payer and for a scanner: hybrid first. */
 export const HYBRID_DEFAULT_SCHEMES: readonly (1 | 3)[] = Object.freeze([3, 1] as const);
@@ -105,7 +105,7 @@ export function classicKeysFromMaster(master: Bytes): ClassicKeys {
 }
 
 export type HybridKeys = {
-  /** Scheme 3 keys (meta-address 1250 bytes). */
+  /** Scheme 3 keys (meta-address 1634 bytes). */
   pq: PqKeys;
   /** Scheme 1 keys, or `null` when `classic: false` was asked. */
   classic: ClassicKeys | null;
@@ -262,7 +262,7 @@ export function scanHybridLogs(logs: Iterable<HybridLog>, keys: HybridScanKeys, 
 /** What a payer should use for one recipient. */
 export type HybridRecipient = {
   schemeId: Scheme;
-  /** Scheme 3: 1250 bytes. Scheme 1: 66 bytes. As hex. */
+  /** Scheme 3: 1634 bytes. Scheme 1: 66 bytes. As hex. */
   metaAddress: Hex;
   source: 'registry' | 'commitment' | 'provided';
   /** True when the recipient has no usable scheme 3 key and the payment falls back to scheme 1. */
@@ -271,17 +271,17 @@ export type HybridRecipient = {
   reason: string | null;
 };
 
-const SCHEME_3_HEX_LENGTH = 1250 * 2;
+const SCHEME_3_HEX_LENGTH = 1634 * 2;
 const SCHEME_1_HEX_LENGTH = 66 * 2;
 
-/** The scheme a meta-address is for, by its length: 1250 bytes is scheme 3, 66 bytes is scheme 1. Throws otherwise. */
+/** The scheme a meta-address is for, by its length: 1634 bytes is scheme 3, 66 bytes is scheme 1. Throws otherwise. */
 export function schemeOfMetaAddress(meta: Bytes): Scheme {
   const raw = typeof meta === 'string' ? meta.trim().replace(/^st:[a-z0-9-]+:/i, '').replace(/^0x/i, '') : bytesToHex(meta);
 
   if (raw.length === SCHEME_3_HEX_LENGTH) return 3;
   if (raw.length === SCHEME_1_HEX_LENGTH) return 1;
 
-  throw new StealthError('invalid-length', 'meta-address must be 1250 bytes (scheme 3) or 66 bytes (scheme 1)');
+  throw new StealthError('invalid-length', 'meta-address must be 1634 bytes (scheme 3) or 66 bytes (scheme 1)');
 }
 
 async function call(rpc: Rpc, to: string, data: string): Promise<string> {
@@ -370,7 +370,7 @@ export function recipientFromMetaAddress(meta: Bytes): HybridRecipient {
 export type PreparedHybridPayment = {
   schemeId: Scheme;
   stealthAddress: Hex;
-  /** Scheme 3: `epk || ct` (1121 bytes). Scheme 1: the 33-byte ephemeral public key. */
+  /** Scheme 3: `epk || ct` (1601 bytes). Scheme 1: the 33-byte ephemeral public key. */
   ephemeralPubKey: Hex;
   viewTag: number;
   metadata: Hex;
@@ -449,8 +449,8 @@ export type RegistrationTx = {
 
 /**
  * The transactions that register a recipient under both schemes. Scheme 1 first (about 50k gas), then scheme 3:
- * `registerKeys(3, 1250 bytes)`, about 4.56M gas under Glamsterdam. With `commitmentsRegistry` set, the scheme 3 step is
- * `commitKeys` instead (about 159k gas, ERC-8441 section 4) and the 1250 bytes travel in a log.
+ * `registerKeys(3, 1634 bytes)`, about 4.56M gas under Glamsterdam. With `commitmentsRegistry` set, the scheme 3 step is
+ * `commitKeys` instead (about 159k gas, ERC-8441 section 4) and the 1634 bytes travel in a log.
  * The wallet signs and sends them. A scheme 1 meta-address of `null` skips scheme 1.
  */
 export function buildHybridRegistration(opts: { pqMetaAddress: Bytes; classicMetaAddress?: string | null; commitmentsRegistry?: string }): RegistrationTx[] {

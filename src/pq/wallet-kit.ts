@@ -87,7 +87,7 @@ export type StealthWalletKitOptions = {
   announcer?: string;
   /**
    * An ERC-8441 section 4 commitments contract. When set, unlock also returns `commitTx` (about 160k gas)
-   * next to `registerTx` (registerKeys of the full 1250 bytes, about 4.56M gas under Glamsterdam).
+   * next to `registerTx` (registerKeys of the full 1634 bytes, about 4.56M gas under Glamsterdam).
    */
   commitmentsRegistry?: string;
   /** Storage key prefix. Default `eph-stealth-kit:v1`. */
@@ -128,7 +128,7 @@ export type PreparedSweep = {
 };
 
 export type KitUnlock = {
-  /** Scheme 3 meta-address, 1250 bytes. */
+  /** Scheme 3 meta-address, 1634 bytes. */
   metaAddress: Hex;
   metaUri: string;
   /** Scheme 3 registration (`registerKeys(3, ...)`), the wallet sends it once. */
@@ -156,7 +156,7 @@ export type StealthWalletKit = {
   payments(): Promise<KitPayment[]>;
   /**
    * Pay someone's stealth meta-address: two unsigned transactions, send then announce. Needs no keys. The scheme
-   * follows the meta-address: 1250 bytes pays under scheme 3, 66 bytes under scheme 1.
+   * follows the meta-address: 1634 bytes pays under scheme 3, 66 bytes under scheme 1.
    */
   prepareSend(opts: { metaAddress: string; amountWei: bigint }): PreparedHybridPayment;
   /**
