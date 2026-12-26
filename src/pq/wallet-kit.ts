@@ -17,6 +17,7 @@ import { buildCommitKeysTx } from '../commitments.js';
 import { checkRecipientPoisoning, getCodeFromProvider, type Eip1193Like, type PoisoningCheck } from '../poisoning.js';
 import { MAX_GETLOGS_BLOCKS, MIN_SAVED_PAGE, defaultRereadBlocks } from '../paylinkscan.js';
 import { isRangeTooLargeError } from '../scanpaylink.js';
+import { guardStorage } from '../safeStorage.js';
 import type { Rpc } from '../commitments.js';
 import { REGISTRY, SCHEME_ID } from './constants.js';
 import { encodeRegisterKeys } from './contracts.js';
@@ -184,7 +185,8 @@ const num = (v: unknown): number => Number(BigInt(String(v)));
 const q = (v: bigint): Hex => `0x${v.toString(16)}`;
 
 export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWalletKit {
-  const { provider, storage } = opts;
+  const { provider } = opts;
+  const storage = guardStorage(opts.storage);
   const account = opts.account.toLowerCase();
   const schemes = [...new Set(opts.schemes ?? ([3, 1] as const))];
   const withClassic = schemes.includes(1);
