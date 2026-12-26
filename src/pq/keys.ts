@@ -8,7 +8,7 @@ import { encodeMetaAddress } from './meta.js';
 import { SCHEME_3, type HybridSuite } from './suite.js';
 
 export type KeyGenOutput = {
-  /** `spending_pk || viewing_pk_ec || ek`, 1250 bytes. Published through ERC-6538. */
+  /** `spending_pk || viewing_pk_ec || ek`, 1634 bytes. Published through ERC-6538. */
   metaAddress: Uint8Array;
   /** `spending_sk`, 32 bytes. Never leaves the owner. */
   masterKey: Uint8Array;

@@ -10,11 +10,11 @@ export type MetaAddress = {
   spendingPublicKey: Uint8Array;
   /** `viewing_pk_ec`, 33 bytes compressed. */
   viewingPublicKey: Uint8Array;
-  /** `ek`, 1184 bytes under schemeId 3. */
+  /** `ek`, 1568 bytes under schemeId 3. */
   encapsulationKey: Uint8Array;
 };
 
-/** `meta = spending_pk(33) || viewing_pk_ec(33) || ek(1184)`, 1250 bytes (ERC-8441 section 2.2). */
+/** `meta = spending_pk(33) || viewing_pk_ec(33) || ek(1568)`, 1634 bytes (ERC-8441 section 2.2). */
 export function encodeMetaAddress(meta: MetaAddress, suite: HybridSuite = SCHEME_3): Uint8Array {
   assertLength(meta.spendingPublicKey, POINT_LENGTH, 'spending public key');
   assertLength(meta.viewingPublicKey, POINT_LENGTH, 'viewing public key');
@@ -24,7 +24,7 @@ export function encodeMetaAddress(meta: MetaAddress, suite: HybridSuite = SCHEME
 }
 
 /**
- * Decode and validate a meta-address. Rejects any length other than 1250, a point that is not a
+ * Decode and validate a meta-address. Rejects any length other than 1634, a point that is not a
  * compressed secp256k1 point, and an `ek` that fails the FIPS 203 encapsulation key check.
  */
 export function decodeMetaAddress(bytes: Uint8Array, suite: HybridSuite = SCHEME_3): MetaAddress {
@@ -43,13 +43,13 @@ export function decodeMetaAddress(bytes: Uint8Array, suite: HybridSuite = SCHEME
   return { spendingPublicKey, viewingPublicKey, encapsulationKey };
 }
 
-/** ERC-5564 text form: `st:<chain>:0x` followed by the 2500 hex digits. */
+/** ERC-5564 text form: `st:<chain>:0x` followed by the 3268 hex digits. */
 export function metaAddressToUri(meta: MetaAddress, chain: string = 'eth', suite: HybridSuite = SCHEME_3): string {
   return `st:${chain}:${toHex(encodeMetaAddress(meta, suite))}`;
 }
 
 /**
- * Parse `st:<chain>:0x<2500 hex>` or bare hex. Length tells schemeId 3 apart from schemeId 1, so a
+ * Parse `st:<chain>:0x<3268 hex>` or bare hex. Length tells schemeId 3 apart from schemeId 1, so a
  * 66-byte schemeId 1 meta-address is rejected here, never read as two keys.
  */
 export function parseMetaAddressUri(value: string, suite: HybridSuite = SCHEME_3): MetaAddress {

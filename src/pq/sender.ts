@@ -10,7 +10,7 @@ import { SCHEME_3, type HybridSuite } from './suite.js';
 export type GeneratedStealthAddress = {
   /** `address(stealth_pk)`, EIP-55 checksummed. Pass it to `announce` and pay it. */
   stealthAddress: Hex;
-  /** `epk || ct`, 1121 bytes under schemeId 3. */
+  /** `epk || ct`, 1601 bytes under schemeId 3. */
   ephemeralPubKey: Uint8Array;
   /** `view_tag(ss)`, 0 to 255. Goes first in `metadata`. */
   viewTag: number;
@@ -54,7 +54,7 @@ function announceOnce(
 }
 
 /**
- * ERC-8441 section 2.4 / ERC-5564 `generateStealthAddress` for a 1250-byte meta-address. Fresh
+ * ERC-8441 section 2.4 / ERC-5564 `generateStealthAddress` for a 1634-byte meta-address. Fresh
  * `esk` and fresh encapsulation randomness come from the platform CSPRNG for every call. If
  * `H(ss)` fails its range check (probability below 2^-127) both are drawn again.
  */

@@ -42,9 +42,9 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/contracts.test.ts` | Registry/Announcer ABI | `announce`, `registerKeys`, `stealthMetaAddressOf` codecs |
 | `test/pq/coverage.test.ts` | Spec requirement matrix | Requirement-to-test traceability checks |
 | `test/pq/derive.test.ts` | Key derivation | Deterministic 128-byte seed expansion and tracking keys |
-| `test/pq/hybrid.test.ts` | Hybrid ML-KEM-768 + secp256k1 | End-to-end send/scan/spend roundtrips and tamper rejection |
-| `test/pq/kem.test.ts` | ML-KEM-768 | Keygen, encaps, decaps, malformed ciphertext handling |
-| `test/pq/keys.test.ts` | Meta-address & keys | 1250-byte meta-address validation, URI roundtrips |
+| `test/pq/hybrid.test.ts` | Hybrid ML-KEM-1024 + secp256k1 | End-to-end send/scan/spend roundtrips and tamper rejection |
+| `test/pq/kem.test.ts` | ML-KEM-768 & ML-KEM-1024 | Keygen, encaps, decaps, malformed ciphertext handling |
+| `test/pq/keys.test.ts` | Meta-address & keys | 1634-byte meta-address validation, URI roundtrips |
 | `test/pq/lows-8441-01.test.ts` | Low-S / canonical checks | Scalar bounds and canonical encoding checks |
 | `test/pq/missing-metadata.test.ts` | Missing metadata | Safe handling of empty/truncated announcement metadata |
 | `test/pq/negative-ephemeral-scheme3.test.ts` | Malformed scheme 3 logs | Batch scanners skip malformed logs without crashing |
@@ -66,3 +66,4 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/zack-security.test.ts` | Security regressions | Explicit sweep destination, null `eth_getLogs` rejection, wallet-kit cursor bound to chain and schemes |
 | `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |
 | `test/whale-compliance-recovery.test.ts` | Whale compliance & recovery | View-key Merkle compliance export, CSV formula guard, monotonic dual-finish tracker, offline IPFS recovery HTML |
+| `test/recovery/anvil-fork-2000block.test.ts` | PR #495 Anvil 2000+ block recovery | Live Anvil 2,048+ block empty-state recovery (Scheme 3 ML-KEM-1024 + Scheme 1), balance & spend-key verification, foreign-key negative test |

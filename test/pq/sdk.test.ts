@@ -54,7 +54,7 @@ describe('scheme 3 keys', () => {
     expect(a.metaAddress).toBe(toHex(b.metaAddress));
     expect(a.trackingKey).toBe(toHex(b.trackingKey));
     expect(a.masterKey).toBe(toHex(b.masterKey));
-    expect(a.metaAddress.length).toBe(2 + 2500);
+    expect(a.metaAddress.length).toBe(2 + 3268);
     expect(a.metaUri).toBe(`st:eth:${a.metaAddress}`);
     expect(a.commitment).toBe(commitmentOfBytes(a.metaAddress));
     expect(generatePqKeys({ master: MASTER, index: 1 }).metaAddress).not.toBe(a.metaAddress);
@@ -90,7 +90,7 @@ describe('send and scan', () => {
 
     expect(pay.announceTx.to).toBe('0x55649E01B5Df198D18D95b5cc5051630cfD45564');
     expect(pay.sendTx.to).toBe(pay.stealthAddress);
-    expect(fromHex(pay.ephemeralPubKey)).toHaveLength(1121);
+    expect(fromHex(pay.ephemeralPubKey)).toHaveLength(1601);
 
     const log = announcementLog(pay, { blockNumber: '0x10', transactionHash: '0xaa', logIndex: '0x2' });
     const hits = scanPqLogs([log, log], { trackingKey: keys.trackingKey, metaAddress: keys.metaAddress, masterKey: keys.masterKey });
@@ -144,10 +144,11 @@ describe('send and scan', () => {
 });
 
 describe('commitments with the Section 2.2 checks', () => {
-  it('accepts the mainnet meta-address under its commitment', () => {
-    expect(commitmentOfBytes(META)).toBe(COMMITMENT);
-    expect(verifyCommittedMetaAddress(META, COMMITMENT).encapsulationKey).toHaveLength(1184);
-    expect(verifyCommittedMetaAddress(fromHex(META), fromHex(COMMITMENT)).spendingPublicKey).toHaveLength(33);
+  it('accepts a scheme 3 ML-KEM-1024 meta-address under its commitment', () => {
+    const keys = generatePqKeys({ master: MASTER });
+    expect(commitmentOfBytes(keys.metaAddress)).toBe(keys.commitment);
+    expect(verifyCommittedMetaAddress(keys.metaAddress, keys.commitment).encapsulationKey).toHaveLength(1568);
+    expect(verifyCommittedMetaAddress(fromHex(keys.metaAddress), fromHex(keys.commitment)).spendingPublicKey).toHaveLength(33);
   });
 
   it('rejects bytes that do not hash to the commitment', () => {
@@ -158,7 +159,7 @@ describe('commitments with the Section 2.2 checks', () => {
 
   it('rejects bytes that match their hash but fail Section 2.2', () => {
     const badLength = '0x' + '02'.repeat(100);
-    const badPoint = '0x' + '05'.repeat(1250);
+    const badPoint = '0x' + '05'.repeat(1634);
     const badEk = META.slice(0, 2 + 132) + 'ff'.repeat(1184);
 
     for (const bad of [badLength, badPoint, badEk]) {
