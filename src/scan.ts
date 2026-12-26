@@ -203,7 +203,8 @@ export type ObservedAnnouncement = Pick<
 /**
  * Maximum number of distinct (metadata, caller) announcements retained per stealth address
  * in `ScannedPayment.announcements` and `scanPayLink` cursor state to bound memory under spam.
- * Conflicting metadata still sets `metadataConflict: true` even after this cap is reached.
+ * Conflicting metadata still sets `metadataConflict: true` even after this cap is reached, and the first
+ * conflicting announcement then replaces the last stored copy, so the list always shows the conflict.
  */
 export const MAX_ANNOUNCEMENTS_PER_ADDRESS = 64;
 
@@ -296,10 +297,15 @@ export function scanAnnouncements(
       seenByAddress.set(key, new Set([dedupKey]));
       continue;
     }
-    if (md !== known.metadata.toLowerCase()) known.metadataConflict = true;
+    const firstConflict = !known.metadataConflict && md !== known.metadata.toLowerCase();
+    if (firstConflict) known.metadataConflict = true;
     const seen = seenByAddress.get(key)!;
     if (seen.has(dedupKey)) continue;
-    if (known.announcements.length >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
+    if (known.announcements.length >= MAX_ANNOUNCEMENTS_PER_ADDRESS) {
+      // Full of copies with one metadata: the last one gives way, so the list always shows the conflict it is flagged for.
+      if (firstConflict) known.announcements[known.announcements.length - 1] = observed(a);
+      continue;
+    }
     seen.add(dedupKey);
     known.announcements.push(observed(a));
   }
