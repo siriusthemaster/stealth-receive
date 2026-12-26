@@ -156,6 +156,25 @@ export {
   type VerifiedLogsOptions,
   type VerifiedLogsResult,
 } from "./verifiedread.js";
+
+export {
+  ChainIdMismatchError,
+  RpcGateway,
+  RpcGatewayError,
+  createRpcGateway,
+  type RpcGatewayOptions,
+} from "./rpcGateway.js";
+export {
+  guardStorage,
+  safeIndexedDB,
+  safeLocalStorage,
+  type AsyncStorageLike,
+  type IndexedDBFactoryLike,
+  type SafeAsyncStorage,
+  type SafeIndexedDBOptions,
+  type SafeSyncStorage,
+  type SyncStorageLike,
+} from "./safeStorage.js";
 export {
   buildComplianceBundle,
   computeReceiptsRoot,

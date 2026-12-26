@@ -28,6 +28,8 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/verifiedread.test.ts` | Verified state reads | Storage/code proof checks and fail-closed verification |
 | `test/poisoning.test.ts` | Address poisoning | Known lookalike/poisoning heuristics |
 | `test/anon-credits.test.ts` | Experimental anon credits | Blinded RPC credit accounting and bounds |
+| `test/rpc-gateway.test.ts` | RPC gateway failover | Primary node, fast-evict on stalled/429/-32005, hedged racing fallback, strict chainId validation |
+| `test/safe-storage.test.ts` | Privacy-browser storage guards | `try/catch` wrappers for `localStorage`, `indexedDB`, and `KitStorage` with in-memory fallback |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
 | `test/audit-med05-med06.test.ts` | Audit hardening (MED-05/06) | Strict pay-link chain validation, Scheme 1 scalar reduction/zero-key guard, PR #494 zero-outbound derivation invariant |
 
