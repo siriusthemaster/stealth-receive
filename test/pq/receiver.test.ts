@@ -8,6 +8,7 @@ import { createScanner, scanAnnouncements } from '../../src/pq/scanner.js';
 import { generateStealthAddress } from '../../src/pq/sender.js';
 import { publicKeyOf } from '../../src/pq/curve.js';
 import { StealthError } from '../../src/pq/errors.js';
+import { SCHEME_3, type HybridSuite } from '../../src/pq/suite.js';
 import { acvp, b, section2 } from './vectors.js';
 
 const rows = section2.vectors;
@@ -97,31 +98,29 @@ describe('createReceiver: key-holding handle with close()', () => {
     expect(() => createReceiver({ spendingKey: keys.masterKey, trackingKey: keys.trackingKey.slice(1) })).toThrow(StealthError);
   });
 
-  it('bench: handle scan is not slower than the per-call API', () => {
-    const big = Array.from({ length: 6 }, () => feed).flat();
-    const spendingPk = publicKeyOf(keys.masterKey);
-    const r = createReceiver({ seed: SEED });
-    const time = (f: () => void): number => {
-      const best: number[] = [];
-
-      for (let i = 0; i < 5; i++) {
-        const t = performance.now();
-
-        f();
-        best.push(performance.now() - t);
-      }
-
-      return Math.min(...best);
+  it('expands the keys once, when it is opened: a scan does no key generation and no extra decapsulation', () => {
+    const calls = { keygen: 0, decapsulate: 0 };
+    const counting: HybridSuite = {
+      ...SCHEME_3,
+      kem: {
+        ...SCHEME_3.kem,
+        keygen: (seed) => (calls.keygen++, SCHEME_3.kem.keygen(seed)),
+        decapsulate: (ct, dk) => (calls.decapsulate++, SCHEME_3.kem.decapsulate(ct, dk)),
+      },
     };
+    const count = (f: () => void) => {
+      calls.keygen = calls.decapsulate = 0;
+      f();
 
-    // Per-call: what an app does today per batch (rebuild the scanner from the tracking key, then scan).
-    const perCall = time(() => scanAnnouncements(createScanner(keys.trackingKey, spendingPk), big));
-    const handle = time(() => r.scan(big));
-    // Per-announcement checkStealthAddress style: keygen on every item.
-    const perItem = time(() => big.forEach((x) => scanAnnouncements(createScanner(keys.trackingKey, spendingPk), [x])));
+      return { ...calls };
+    };
+    const spendingPk = publicKeyOf(keys.masterKey);
+    const r = createReceiver({ seed: SEED }, counting);
 
-    console.log(`[bench] ${big.length} announcements: handle ${handle.toFixed(2)} ms, per-call ${perCall.toFixed(2)} ms, per-item rebuild ${perItem.toFixed(2)} ms`);
-    expect(handle).toBeLessThanOrEqual(perCall * 1.25);
+    // Per-call: what an app does without the handle (rebuild the scanner from the tracking key, then scan).
+    expect(count(() => scanAnnouncements(createScanner(keys.trackingKey, spendingPk, counting), feed))).toEqual({ keygen: 1, decapsulate: feed.length });
+    for (let i = 0; i < 2; i++) expect(count(() => r.scan(feed))).toEqual({ keygen: 0, decapsulate: feed.length });
+    expect(count(() => feed.forEach((x) => r.scanOne(x)))).toEqual({ keygen: 0, decapsulate: feed.length });
     r.close();
   });
 });
