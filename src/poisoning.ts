@@ -66,12 +66,19 @@ export type GetCode = (address: string) => Promise<string>;
 /** Minimal EIP-1193 provider shape (MetaMask, a Snap's `ethereum`, viem transports). */
 export type Eip1193Like = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
 
-/** A {@link GetCode} backed by an EIP-1193 provider. */
+/**
+ * A {@link GetCode} backed by an EIP-1193 provider. An account without code is `0x`; any other answer that is not
+ * hex (`null` from a broken node, for example) throws, so an unread recipient never passes as a clean one.
+ */
 export function getCodeFromProvider(provider: Eip1193Like): GetCode {
   return async (address) => {
     const result = await provider.request({ method: 'eth_getCode', params: [address, 'latest'] });
 
-    return typeof result === 'string' ? result : '0x';
+    if (typeof result !== 'string' || !/^0x(?:[0-9a-fA-F]{2})*$/u.test(result)) {
+      throw new Error('eth_getCode returned no code: the recipient could not be checked');
+    }
+
+    return result;
   };
 }
 

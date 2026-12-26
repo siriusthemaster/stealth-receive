@@ -592,3 +592,71 @@ test("eth_getLogs chunks stay <= 9,999 blocks inclusive over >20,000 blocks with
   }
   assert.equal(expectedFrom - 1, toBlock, "exact final toBlock");
 });
+
+/** Runs `fn` with a fetch that answers from the fixture, unless `fail` returns a Response for that call. */
+async function withFetch(f: ReturnType<typeof baseFixture>, fail: (method: string, params: any[], n: number) => Response | null, fn: () => Promise<void>) {
+  const realFetch = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    const { id, method, params } = JSON.parse(init.body);
+    n += 1;
+    const refused = fail(method, params, n);
+    if (refused) return refused;
+    const result = method === "eth_blockNumber" ? "0x" + f.head.toString(16) : getLogs(f.logs, params[0]);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+const errorBody = (error: unknown) => JSON.stringify({ jsonrpc: "2.0", id: 1, error });
+
+test("httpRpc keeps the JSON-RPC code: a -32005 without a rate limit message backs off", async () => {
+  const f = baseFixture();
+  const waits: number[] = [];
+  await withFetch(f, (_m, _p, n) => (n === 2 ? new Response(errorBody({ code: -32005, message: "daily request count exceeded" }), { status: 200 }) : null), async () => {
+    const r = await scanPayLink(f.link, f.keys, undefined, { maxPages: 100, sleep: async (ms) => void waits.push(ms) });
+    assert.deepEqual(waits, [1000]);
+    assert.equal(r.done, true);
+    assert.equal(r.payments.length, 2);
+  });
+});
+
+test("httpRpc keeps a range refusal sent with HTTP 400, in the message or in data: the page shrinks and the scan finishes", async () => {
+  for (const error of [
+    { code: -32602, message: "block range too large" },
+    { code: -32000, message: "invalid request", data: "query returned more than 10000 results" },
+  ]) {
+    const f = baseFixture();
+    const refuse = (method: string, params: any[]) =>
+      method === "eth_getLogs" && Number(BigInt(params[0].toBlock)) - Number(BigInt(params[0].fromBlock)) + 1 > 5_000
+        ? new Response(errorBody(error), { status: 400 })
+        : null;
+    await withFetch(f, refuse, async () => {
+      const r = await scanPayLink(f.link, f.keys, undefined, { maxPages: 1_000, sleep: noSleep });
+      assert.equal(r.shrunk, 1);
+      assert.equal(r.done, true);
+      assert.equal(r.payments.length, 2);
+    });
+  }
+});
+
+test("httpRpc errors carry status, code and data; a body that is not a JSON-RPC error leaves only the status", async () => {
+  const f = baseFixture();
+  const request = httpRpc("https://rpc.example.invalid") as (a: { method: string }) => Promise<unknown>;
+  await withFetch(f, () => new Response(errorBody({ code: -32000, message: "boom", data: "0x01" }), { status: 200 }), async () => {
+    await assert.rejects(request({ method: "eth_call" }), { message: "RPC eth_call: boom", status: 200, code: -32000, data: "0x01" });
+  });
+  for (const body of ["<html>bad gateway</html>", "", "null", '{"error":"text"}']) {
+    await withFetch(f, () => new Response(body, { status: 502 }), async () => {
+      await assert.rejects(request({ method: "eth_call" }), (e: any) => {
+        assert.equal(e.message, "RPC eth_call: HTTP 502");
+        assert.equal(e.status, 502);
+        assert.ok(!("code" in e) && !("data" in e));
+        return true;
+      });
+    });
+  }
+});

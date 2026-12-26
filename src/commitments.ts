@@ -164,7 +164,32 @@ export type Rpc =
   | { request(args: { method: string; params?: unknown[] }): Promise<unknown> }
   | ((args: { method: string; params?: unknown[] }) => Promise<unknown>);
 
-/** A JSON-RPC over HTTP requester for any public RPC URL (uses global `fetch`, Node 18+). */
+type JsonRpcError = { code?: unknown; message?: unknown; data?: unknown };
+
+/** The `error` object of a JSON-RPC body, or null for any other text (an HTML error page, an empty body). */
+function jsonRpcError(text: string): JsonRpcError | null {
+  try {
+    const e = (JSON.parse(text) as { error?: unknown } | null)?.error;
+    return e && typeof e === "object" ? (e as JsonRpcError) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Error with the fields `isRateLimitError` and `isRangeTooLargeError` read: `code`, `data` and the HTTP `status`. */
+function rpcError(message: string, e: JsonRpcError | null, status: number): Error {
+  return Object.assign(new Error(message), {
+    status,
+    ...(e?.code !== undefined ? { code: e.code } : {}),
+    ...(e?.data !== undefined ? { data: e.data } : {}),
+  });
+}
+
+/**
+ * A JSON-RPC over HTTP requester for any public RPC URL (uses global `fetch`, Node 18+).
+ * A failed call throws an Error with the HTTP `status` and, when the node sent them, the JSON-RPC `code` and
+ * `data`. Some nodes send the JSON-RPC error with HTTP 4xx or 5xx; its message is then kept too.
+ */
 export function httpRpc(url: string): Rpc {
   let id = 0;
   return async ({ method, params }) => {
@@ -173,9 +198,13 @@ export function httpRpc(url: string): Rpc {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params: params ?? [] }),
     });
-    if (!res.ok) throw new Error(`RPC ${method}: HTTP ${res.status}`);
-    const body = (await res.json()) as { result?: unknown; error?: { message?: string } };
-    if (body.error) throw new Error(`RPC ${method}: ${body.error.message ?? "error"}`);
+    if (!res.ok) {
+      const e = jsonRpcError(await res.text().catch(() => ""));
+      const detail = typeof e?.message === "string" ? `: ${e.message}` : "";
+      throw rpcError(`RPC ${method}: HTTP ${res.status}${detail}`, e, res.status);
+    }
+    const body = (await res.json()) as { result?: unknown; error?: JsonRpcError };
+    if (body.error) throw rpcError(`RPC ${method}: ${body.error.message ?? "error"}`, body.error, res.status);
     return body.result;
   };
 }
