@@ -155,3 +155,16 @@ export {
   type VerifiedLogsOptions,
   type VerifiedLogsResult,
 } from "./verifiedread.js";
+export {
+  buildComplianceBundle,
+  computeReceiptsRoot,
+  exportComplianceCsv,
+  type ComplianceBundle,
+  type StealthReceipt,
+} from "./compliance.js";
+export {
+  DualFinishTracker,
+  type PaymentRecord,
+  type StorageLike,
+  type SweepStage,
+} from "./dual-finish.js";
