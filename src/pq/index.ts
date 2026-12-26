@@ -119,3 +119,17 @@ export type {
   RegistrationTx,
 } from './hybrid.js';
 export type { KitUnlock } from './wallet-kit.js';
+
+export {
+  guardStorage,
+  safeIndexedDB,
+  safeLocalStorage,
+} from '../safeStorage.js';
+export type {
+  AsyncStorageLike,
+  IndexedDBFactoryLike,
+  SafeAsyncStorage,
+  SafeIndexedDBOptions,
+  SafeSyncStorage,
+  SyncStorageLike,
+} from '../safeStorage.js';
