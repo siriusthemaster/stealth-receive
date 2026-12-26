@@ -47,6 +47,8 @@ type MinimalIDBObjectStore = {
 };
 
 type MinimalIDBTransaction = {
+  oncomplete?: ((ev: unknown) => void) | null;
+  onabort?: ((ev: unknown) => void) | null;
   objectStore(name: string): MinimalIDBObjectStore;
 };
 
@@ -63,6 +65,28 @@ type MinimalIDBOpenRequest = MinimalIDBRequest<MinimalIDBDatabase> & {
 export type IndexedDBFactoryLike = {
   open(name: string, version?: number): MinimalIDBOpenRequest;
 };
+
+/**
+ * What this session wrote and read, for the time after the first storage failure.
+ *
+ * After a failure nothing more is written to the storage: a small write (a scan cursor) that succeeds after a larger
+ * one (its payments) failed would make the next session skip those payments. Reads still go to the storage, because
+ * one that refuses writes (over quota) usually still holds everything saved earlier.
+ */
+function sessionValues() {
+  /** Written by this session; null is a removed key. */
+  const written = new Map<string, string | null>();
+  /** Last value read from the storage, used only when a later read fails. */
+  const read = new Map<string, string>();
+  return {
+    written,
+    read,
+    get: (key: string): string | null => {
+      const w = written.get(key);
+      return w !== undefined ? w : (read.get(key) ?? null);
+    },
+  };
+}
 
 function readGlobalLocalStorage(): SyncStorageLike | null {
   try {
@@ -91,7 +115,7 @@ function readGlobalIndexedDB(): IndexedDBFactoryLike | null {
  * Safe even when accessing `globalThis.localStorage` itself throws SecurityError.
  */
 export function safeLocalStorage(backing?: SyncStorageLike | null): SafeSyncStorage {
-  const mem = new Map<string, string>();
+  const mem = sessionValues();
   let fallback = false;
   let target: SyncStorageLike | null = null;
   try {
@@ -103,19 +127,19 @@ export function safeLocalStorage(backing?: SyncStorageLike | null): SafeSyncStor
 
   return {
     getItem(key: string): string | null {
-      if (!fallback && target) {
+      if (target && !(fallback && mem.written.has(key))) {
         try {
           const v = target.getItem(key);
-          if (v !== null) return v;
-          return mem.get(key) ?? null;
+          if (v !== null) mem.read.set(key, v);
+          return v ?? mem.written.get(key) ?? null;
         } catch {
           fallback = true;
         }
       }
-      return mem.get(key) ?? null;
+      return mem.get(key);
     },
     setItem(key: string, value: string): void {
-      mem.set(key, value);
+      mem.written.set(key, value);
       if (!fallback && target) {
         try {
           target.setItem(key, value);
@@ -125,7 +149,7 @@ export function safeLocalStorage(backing?: SyncStorageLike | null): SafeSyncStor
       }
     },
     removeItem(key: string): void {
-      mem.delete(key);
+      mem.written.set(key, null);
       if (!fallback && target) {
         try {
           target.removeItem(key);
@@ -154,12 +178,11 @@ export type SafeIndexedDBOptions = {
 export function safeIndexedDB(opts: SafeIndexedDBOptions = {}): SafeAsyncStorage {
   const dbName = opts.dbName ?? "eph-stealth-receive";
   const storeName = opts.storeName ?? "kv";
-  const mem = new Map<string, string>();
+  const mem = sessionValues();
   let fallback = false;
   let dbPromise: Promise<MinimalIDBDatabase | null> | null = null;
 
   const openDb = (): Promise<MinimalIDBDatabase | null> => {
-    if (fallback) return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise<MinimalIDBDatabase | null>((resolve) => {
       try {
@@ -204,11 +227,15 @@ export function safeIndexedDB(opts: SafeIndexedDBOptions = {}): SafeAsyncStorage
         const tx = db.transaction(storeName, mode);
         const store = tx.objectStore(storeName);
         const req = op(store);
-        req.onsuccess = () => resolve({ ok: true, value: req.result });
-        req.onerror = () => {
+        const fail = () => {
           fallback = true;
           resolve({ ok: false });
         };
+        // A write is saved only at commit: over quota, the transaction can abort after the request succeeded.
+        if (mode === "readwrite") tx.oncomplete = () => resolve({ ok: true, value: req.result });
+        else req.onsuccess = () => resolve({ ok: true, value: req.result });
+        req.onerror = fail;
+        tx.onabort = fail;
       } catch {
         fallback = true;
         resolve({ ok: false });
@@ -218,23 +245,24 @@ export function safeIndexedDB(opts: SafeIndexedDBOptions = {}): SafeAsyncStorage
 
   return {
     async get(key: string): Promise<string | null> {
-      if (!fallback) {
+      if (!(fallback && mem.written.has(key))) {
         const res = await runTx("readonly", (s) => s.get(key));
         if (res.ok) {
-          if (typeof res.value === "string") return res.value;
-          return mem.get(key) ?? null;
+          if (typeof res.value !== "string") return mem.written.get(key) ?? null;
+          mem.read.set(key, res.value);
+          return res.value;
         }
       }
-      return mem.get(key) ?? null;
+      return mem.get(key);
     },
     async set(key: string, value: string): Promise<void> {
-      mem.set(key, value);
+      mem.written.set(key, value);
       if (!fallback) {
         await runTx("readwrite", (s) => s.put(value, key));
       }
     },
     async delete(key: string): Promise<void> {
-      mem.delete(key);
+      mem.written.set(key, null);
       if (!fallback) {
         await runTx("readwrite", (s) => s.delete(key));
       }
@@ -249,23 +277,23 @@ export function safeIndexedDB(opts: SafeIndexedDBOptions = {}): SafeAsyncStorage
  * Wraps any sync/async key-value storage (such as KitStorage) in try/catch with an in-memory Map fallback.
  */
 export function guardStorage(storage: AsyncStorageLike): SafeAsyncStorage {
-  const mem = new Map<string, string>();
+  const mem = sessionValues();
   let fallback = false;
   return {
     async get(key: string): Promise<string | null> {
-      if (!fallback) {
+      if (!(fallback && mem.written.has(key))) {
         try {
           const v = await storage.get(key);
-          if (v !== null && v !== undefined) return v;
-          return mem.get(key) ?? null;
+          if (v !== null && v !== undefined) mem.read.set(key, v);
+          return v ?? mem.written.get(key) ?? null;
         } catch {
           fallback = true;
         }
       }
-      return mem.get(key) ?? null;
+      return mem.get(key);
     },
     async set(key: string, value: string): Promise<void> {
-      mem.set(key, value);
+      mem.written.set(key, value);
       if (!fallback) {
         try {
           await storage.set(key, value);
@@ -275,7 +303,7 @@ export function guardStorage(storage: AsyncStorageLike): SafeAsyncStorage {
       }
     },
     async delete(key: string): Promise<void> {
-      mem.delete(key);
+      mem.written.set(key, null);
       if (!fallback && storage.delete) {
         try {
           await storage.delete(key);
