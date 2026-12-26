@@ -146,15 +146,24 @@ export {
   type PoisoningCheck,
 } from "./poisoning.js";
 export {
+  COMPLETENESS_UNSUPPORTED_WARNING,
+  colibriStealthScanConfig,
+  isLogsCompletenessUnsupportedError,
   readBalancesWithDecoys,
   readVerifiedAnnouncementLogs,
   type ChunkFailure,
+  type ColibriScanConfig,
+  type ColibriScanConfigOptions,
+  type CompletenessStatus,
   type DecoyBalanceOptions,
   type DecoyBalanceResult,
   type Eip1193Request,
   type VerifiedLog,
   type VerifiedLogsOptions,
   type VerifiedLogsResult,
+  type VerifiedReadOutcomeCode,
+  type VerifiedReadTelemetryEvent,
+  type VerifiedReadTelemetrySummary,
 } from "./verifiedread.js";
 
 export {

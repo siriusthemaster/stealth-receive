@@ -2,15 +2,24 @@
  * Verified read path for a stealth scanner (Colibri hybrid mode), 10 Dec 2026.
  *
  * Works with any EIP-1193 style client whose `request` returns only verified answers, for example
- * `new Colibri({ prover_mode: "hybrid", rpcs: [ownRpc], proofStrategy: Strategy.VerifiedOnly })`
- * from @corpus-core/colibri-stateless. This module has no dependency on Colibri itself.
+ * `new Colibri(colibriStealthScanConfig({ chainId: 1, rpcs: [ownRpc], proofStrategy: Strategy.VerifiedOnly }))`
+ * or `colibri(colibriStealthScanConfig({ chainId: 1, rpcs: [ownRpc] }))` from `@kohaku-eth/provider`
+ * (which defaults to `Strategy.VerifiedOnly`). This module has no dependency on Colibri itself.
  *
  * What it adds on top of the client:
- * 1. Announcement logs in two parts: older blocks are read with verified logs (every returned log is
+ * 1. `colibriStealthScanConfig`: builds a Colibri / Kohaku provider config with
+ *    `logs_completeness: true` on by default so silent announcement omission is rejected, not just
+ *    forged logs.
+ * 2. Announcement logs in two parts: older blocks are read with verified logs (every returned log is
  *    proven), the newest window is read with a completeness client in small chunks (proves that no
  *    announcement was left out). Completeness failed on chunks above 40 blocks in the 10 Dec tests,
  *    so the default chunk is 32.
- * 2. Balance reads with decoys: the real address is shuffled among other stealth addresses (taken
+ * 3. Prover capability handling: when a prover does not support `logs_completeness: true`, the
+ *    scanner fails closed by default with an explicit warning and `completenessStatus: "unsupported-prover"`.
+ *    Callers that opt into `allowCompletenessFallback: true` fall back to the verified-only client
+ *    for unsupported-prover errors only (never for proof verification or omission rejections), with
+ *    an explicit warning and `completenessStatus: "fallback-verified-only"`.
+ * 4. Balance reads with decoys: the real address is shuffled among other stealth addresses (taken
  *    from the same scan first, fill after), so the RPC that serves eth_getProof sees a set,
  *    not one address. Decoys reduce the read leak, they do not remove it.
  *    Since 16 Dec 2026 the cover set is stable: every candidate is queried on every call and the
@@ -19,9 +28,12 @@
  *    reveals nothing (before, the first want candidates were always picked, so the set difference of
  *    two reads was exactly the real addresses). Fill derived from public inputs alone would be
  *    computable by the RPC, so a read that needs fill without fillSeed fails before any request.
- * 3. Hard failure instead of silent fallback: a chunk that fails is reported in `failures`, and the
- *    range it covers is never counted as complete.
+ * 5. Hard failure instead of silent fallback: a chunk that fails is reported in `failures`, non-array
+ *    `eth_getLogs` responses are rejected, and failed ranges are never counted as complete.
+ * 6. Clean telemetry: per-chunk outcome codes are tracked separately from latency, with no addresses,
+ *    topics, keys, or RPC URLs logged.
  */
+import { MAX_GETLOGS_BLOCKS } from "./paylinkscan.js";
 
 export type Eip1193Request = { request(args: { method: string; params?: unknown[] }): Promise<unknown> };
 
@@ -35,6 +47,101 @@ export type VerifiedLog = {
 
 export type ChunkFailure = { fromBlock: number; toBlock: number; complete: boolean; error: string };
 
+export type CompletenessStatus =
+  | "complete"
+  | "partial"
+  | "skipped"
+  | "unsupported-prover"
+  | "fallback-verified-only"
+  | "failed";
+
+export type VerifiedReadOutcomeCode =
+  | "ok"
+  | "invalid_response"
+  | "completeness_unsupported"
+  | "proof_or_rpc_error";
+
+export type VerifiedReadTelemetryEvent = {
+  phase: "verified" | "complete" | "fallback";
+  outcome: VerifiedReadOutcomeCode;
+  latencyMs: number;
+  blockCount: number;
+};
+
+export type VerifiedReadTelemetrySummary = {
+  outcomes: Record<VerifiedReadOutcomeCode, number>;
+  totalLatencyMs: number;
+};
+
+export type ColibriScanConfigOptions<TStrategy = unknown> = {
+  chainId?: number;
+  rpcs?: string[];
+  provers?: string[];
+  proverMode?: "hybrid" | "remote" | "local";
+  /** Defaults to true so omitted announcements are rejected by the prover. */
+  logsCompleteness?: boolean;
+  /** Defaults to true. */
+  zkProof?: boolean;
+  /**
+   * Optional Colibri proofStrategy (for example `Strategy.VerifiedOnly`).
+   * Omit when passing to `@kohaku-eth/provider`'s `colibri(...)` adapter, which defaults to
+   * `Strategy.VerifiedOnly`.
+   */
+  proofStrategy?: TStrategy;
+  fallbackProvider?: unknown;
+};
+
+export type ColibriScanConfig<TStrategy = unknown> = {
+  chainId?: number;
+  rpcs?: string[];
+  provers?: string[];
+  prover_mode: "hybrid" | "remote" | "local";
+  logs_completeness: boolean;
+  zk_proof: boolean;
+  proofStrategy?: TStrategy;
+  fallback_provider?: unknown;
+};
+
+/** Warning surfaced when a prover rejects `logs_completeness: true` as unsupported. */
+export const COMPLETENESS_UNSUPPORTED_WARNING =
+  "Prover does not support logs_completeness: true; silent announcement omission cannot be proven on these blocks.";
+
+/**
+ * Build a Colibri / `@kohaku-eth/provider` config for stealth announcement scanning.
+ * Sets `logs_completeness: true` and `zk_proof: true` by default so a lying RPC cannot silently
+ * omit stealth announcements without failing proof verification.
+ */
+export function colibriStealthScanConfig<TStrategy = unknown>(
+  o: ColibriScanConfigOptions<TStrategy> = {},
+): ColibriScanConfig<TStrategy> {
+  const cfg: ColibriScanConfig<TStrategy> = {
+    prover_mode: o.proverMode ?? "hybrid",
+    logs_completeness: o.logsCompleteness ?? true,
+    zk_proof: o.zkProof ?? true,
+  };
+  if (o.chainId !== undefined) cfg.chainId = o.chainId;
+  if (o.rpcs !== undefined) cfg.rpcs = [...o.rpcs];
+  if (o.provers !== undefined) cfg.provers = [...o.provers];
+  if (o.proofStrategy !== undefined) cfg.proofStrategy = o.proofStrategy;
+  if (o.fallbackProvider !== undefined) cfg.fallback_provider = o.fallbackProvider;
+  return cfg;
+}
+
+const UNSUPPORTED_WORDS = /(?:unsupported|not supported|does not support|unknown|invalid|disabled|not enabled|not available)/i;
+const PROOF_FAILURE_WORDS = /(?:proof failed|verification failed|invalid proof|mismatch|omitted|missing log|invalid length for list)/i;
+
+/**
+ * True when an error indicates the prover does not support `logs_completeness: true` rather than
+ * a genuine proof verification failure or omitted-log rejection.
+ */
+export function isLogsCompletenessUnsupportedError(err: unknown): boolean {
+  const msg = errText(err);
+  if (PROOF_FAILURE_WORDS.test(msg)) return false;
+  if (/logs_completeness/i.test(msg) && UNSUPPORTED_WORDS.test(msg)) return true;
+  if (/completeness/i.test(msg) && UNSUPPORTED_WORDS.test(msg)) return true;
+  return false;
+}
+
 export type VerifiedLogsResult = {
   logs: VerifiedLog[];
   /** Blocks whose logs are proven, and proven complete. */
@@ -43,6 +150,12 @@ export type VerifiedLogsResult = {
   verifiedOnlyRange: [number, number] | null;
   failures: ChunkFailure[];
   requests: { verified: number; complete: number };
+  /** Explicit completeness outcome for the newest window. */
+  completenessStatus: CompletenessStatus;
+  /** Human-readable warnings (for example when a prover does not support logs_completeness). */
+  warnings: string[];
+  /** Separated outcome-code counts and total latency (no sensitive request fields). */
+  telemetry: VerifiedReadTelemetrySummary;
 };
 
 export type VerifiedLogsOptions = {
@@ -59,10 +172,23 @@ export type VerifiedLogsOptions = {
   completeChunk?: number;
   /** Blocks per verified request for the older part. Default 500. */
   verifiedChunk?: number;
+  /**
+   * When true, if the `complete` client fails specifically because the prover does not support
+   * `logs_completeness: true`, fall back to the `verified` client for that chunk and emit a
+   * warning instead of failing closed. Never falls back on proof verification or omission errors.
+   * Default false (fail closed).
+   */
+  allowCompletenessFallback?: boolean;
+  /** Optional per-chunk telemetry hook (separated outcome code and latency, no sensitive data). */
+  onChunkTelemetry?: (event: VerifiedReadTelemetryEvent) => void;
 };
 
 const hex = (n: number) => `0x${n.toString(16)}`;
 const errText = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 300);
+
+function nowMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+}
 
 function dedupe(logs: VerifiedLog[]): VerifiedLog[] {
   const seen = new Set<string>();
@@ -81,48 +207,143 @@ export async function readVerifiedAnnouncementLogs(o: VerifiedLogsOptions): Prom
     throw new Error(`bad block range ${o.fromBlock}..${o.toBlock}`);
   }
   const window = o.complete ? Math.max(0, o.newestWindow ?? 256) : 0;
-  const cChunk = Math.max(1, o.completeChunk ?? 32);
-  const vChunk = Math.max(1, o.verifiedChunk ?? 500);
+  const cChunk = Math.max(1, Math.min(MAX_GETLOGS_BLOCKS, o.completeChunk ?? 32));
+  const vChunk = Math.max(1, Math.min(MAX_GETLOGS_BLOCKS, o.verifiedChunk ?? 500));
   const newFrom = Math.max(o.fromBlock, o.toBlock - window + 1);
   const olderTo = window > 0 ? newFrom - 1 : o.toBlock;
   const logs: VerifiedLog[] = [];
   const failures: ChunkFailure[] = [];
+  const warnings: string[] = [];
   const requests = { verified: 0, complete: 0 };
+  const telemetry: VerifiedReadTelemetrySummary = {
+    outcomes: { ok: 0, invalid_response: 0, completeness_unsupported: 0, proof_or_rpc_error: 0 },
+    totalLatencyMs: 0,
+  };
+
+  const recordTelemetry = (phase: VerifiedReadTelemetryEvent["phase"], outcome: VerifiedReadOutcomeCode, startedAt: number, a: number, b: number) => {
+    const latencyMs = Math.max(0, nowMs() - startedAt);
+    telemetry.outcomes[outcome]++;
+    telemetry.totalLatencyMs += latencyMs;
+    o.onChunkTelemetry?.({ phase, outcome, latencyMs, blockCount: b - a + 1 });
+  };
+
+  const addWarning = (w: string) => {
+    if (!warnings.includes(w)) warnings.push(w);
+  };
+
+  const fetchChunk = async (
+    client: Eip1193Request,
+    phase: VerifiedReadTelemetryEvent["phase"],
+    a: number,
+    b: number,
+  ): Promise<{ ok: true; logs: VerifiedLog[] } | { ok: false; outcome: VerifiedReadOutcomeCode; error: string }> => {
+    const started = nowMs();
+    try {
+      const raw = await client.request({ method: "eth_getLogs", params: [{ ...o.filter, fromBlock: hex(a), toBlock: hex(b) }] });
+      if (!Array.isArray(raw)) {
+        recordTelemetry(phase, "invalid_response", started, a, b);
+        return { ok: false, outcome: "invalid_response", error: "eth_getLogs returned no list" };
+      }
+      recordTelemetry(phase, "ok", started, a, b);
+      return { ok: true, logs: raw as VerifiedLog[] };
+    } catch (e) {
+      const outcome: VerifiedReadOutcomeCode =
+        phase === "complete" && isLogsCompletenessUnsupportedError(e) ? "completeness_unsupported" : "proof_or_rpc_error";
+      recordTelemetry(phase, outcome, started, a, b);
+      return { ok: false, outcome, error: errText(e) };
+    }
+  };
 
   let verifiedOk = true;
   for (let a = o.fromBlock; a <= olderTo; a += vChunk) {
     const b = Math.min(a + vChunk - 1, olderTo);
     requests.verified++;
-    try {
-      logs.push(...((await o.verified.request({ method: "eth_getLogs", params: [{ ...o.filter, fromBlock: hex(a), toBlock: hex(b) }] })) as VerifiedLog[]));
-    } catch (e) {
+    const res = await fetchChunk(o.verified, "verified", a, b);
+    if (res.ok) logs.push(...res.logs);
+    else {
       verifiedOk = false;
-      failures.push({ fromBlock: a, toBlock: b, complete: false, error: errText(e) });
+      failures.push({ fromBlock: a, toBlock: b, complete: false, error: res.error });
     }
   }
 
   // Complete window: only the unbroken run of proven chunks ending at toBlock counts as complete.
   let completeFrom: number | null = null;
+  let sawUnsupported = false;
+  let usedFallback = false;
+  let fallbackAllOk = true;
+  let allCompleteOk = true;
+
   if (window > 0 && o.complete) {
     const results: { a: number; b: number; ok: boolean }[] = [];
     for (let a = newFrom; a <= o.toBlock; a += cChunk) {
       const b = Math.min(a + cChunk - 1, o.toBlock);
       requests.complete++;
-      try {
-        logs.push(...((await o.complete.request({ method: "eth_getLogs", params: [{ ...o.filter, fromBlock: hex(a), toBlock: hex(b) }] })) as VerifiedLog[]));
+      const res = await fetchChunk(o.complete, "complete", a, b);
+      if (res.ok) {
+        logs.push(...res.logs);
         results.push({ a, b, ok: true });
-      } catch (e) {
-        failures.push({ fromBlock: a, toBlock: b, complete: true, error: errText(e) });
-        results.push({ a, b, ok: false });
+        continue;
       }
+
+      allCompleteOk = false;
+      if (res.outcome === "completeness_unsupported") {
+        sawUnsupported = true;
+        addWarning(COMPLETENESS_UNSUPPORTED_WARNING);
+        if (o.allowCompletenessFallback) {
+          usedFallback = true;
+          requests.verified++;
+          const fb = await fetchChunk(o.verified, "fallback", a, b);
+          if (fb.ok) {
+            logs.push(...fb.logs);
+            results.push({ a, b, ok: false });
+            continue;
+          }
+          fallbackAllOk = false;
+          failures.push({ fromBlock: a, toBlock: b, complete: false, error: fb.error });
+          results.push({ a, b, ok: false });
+          continue;
+        }
+      }
+
+      failures.push({ fromBlock: a, toBlock: b, complete: true, error: res.error });
+      results.push({ a, b, ok: false });
     }
     for (let i = results.length - 1; i >= 0 && results[i]!.ok; i--) completeFrom = results[i]!.a;
   }
 
   const completeRange: [number, number] | null = completeFrom === null ? null : [completeFrom, o.toBlock];
-  const verifiedOnlyRange: [number, number] | null =
-    olderTo >= o.fromBlock && verifiedOk && failures.every((f) => f.complete) ? [o.fromBlock, olderTo] : null;
-  return { logs: dedupe(logs), completeRange, verifiedOnlyRange, failures, requests };
+  let verifiedOnlyRange: [number, number] | null = null;
+  if (usedFallback && fallbackAllOk && verifiedOk && completeRange === null && failures.length === 0) {
+    verifiedOnlyRange = [o.fromBlock, o.toBlock];
+  } else if (olderTo >= o.fromBlock && verifiedOk && failures.every((f) => f.complete)) {
+    verifiedOnlyRange = [o.fromBlock, olderTo];
+  }
+
+  let completenessStatus: CompletenessStatus;
+  if (window === 0 || !o.complete) {
+    completenessStatus = "skipped";
+  } else if (allCompleteOk) {
+    completenessStatus = "complete";
+  } else if (completeRange !== null) {
+    completenessStatus = "partial";
+  } else if (usedFallback) {
+    completenessStatus = "fallback-verified-only";
+  } else if (sawUnsupported) {
+    completenessStatus = "unsupported-prover";
+  } else {
+    completenessStatus = "failed";
+  }
+
+  return {
+    logs: dedupe(logs),
+    completeRange,
+    verifiedOnlyRange,
+    failures,
+    requests,
+    completenessStatus,
+    warnings,
+    telemetry,
+  };
 }
 
 export type DecoyBalanceOptions = {

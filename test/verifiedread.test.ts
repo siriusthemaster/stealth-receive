@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readBalancesWithDecoys, readVerifiedAnnouncementLogs, type Eip1193Request } from "../src/index.ts";
+import {
+  COMPLETENESS_UNSUPPORTED_WARNING,
+  colibriStealthScanConfig,
+  isLogsCompletenessUnsupportedError,
+  readBalancesWithDecoys,
+  readVerifiedAnnouncementLogs,
+  type Eip1193Request,
+  type VerifiedReadTelemetryEvent,
+} from "../src/index.ts";
 
 const F = { address: "0x55649E01B5Df198D18D95b5cc5051630cfD45564", topics: ["0x5f0eab8057630ba7676c49b4f21a0231414e79474595be8e4c432fbf6bf0f4e7"] };
 const log = (b: number) => ({ address: F.address, topics: [F.topics[0]!], data: "0x", blockNumber: `0x${b.toString(16)}`, transactionHash: `0x${b.toString(16).padStart(64, "0")}` });
@@ -218,4 +226,142 @@ test("an injected fill generator that repeats an address fails with an error ins
   await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 2, randomAddress: () => B }), /cannot fill the decoys/);
   await assert.rejects(readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 2, randomAddress: () => OWN }), /cannot fill the decoys/);
   assert.equal(calls, 0);
+});
+
+test("colibriStealthScanConfig enables logs_completeness: true and zk_proof: true by default", () => {
+  const cfg = colibriStealthScanConfig({ chainId: 1, rpcs: ["https://rpc.example"] });
+  assert.equal(cfg.logs_completeness, true);
+  assert.equal(cfg.zk_proof, true);
+  assert.equal(cfg.prover_mode, "hybrid");
+  assert.equal(cfg.chainId, 1);
+  assert.deepEqual(cfg.rpcs, ["https://rpc.example"]);
+  assert.equal("proofStrategy" in cfg, false);
+
+  const custom = colibriStealthScanConfig({
+    chainId: 1,
+    proofStrategy: "VerifiedOnly",
+    logsCompleteness: false,
+    proverMode: "remote",
+  });
+  assert.equal(custom.logs_completeness, false);
+  assert.equal(custom.proofStrategy, "VerifiedOnly");
+  assert.equal(custom.prover_mode, "remote");
+});
+
+test("isLogsCompletenessUnsupportedError distinguishes unsupported prover from proof failure", () => {
+  assert.equal(isLogsCompletenessUnsupportedError(new Error("prover does not support logs_completeness")), true);
+  assert.equal(isLogsCompletenessUnsupportedError(new Error("logs_completeness: unknown config option")), true);
+  assert.equal(isLogsCompletenessUnsupportedError(new Error("completeness proofs are not enabled on this prover")), true);
+  assert.equal(isLogsCompletenessUnsupportedError(new Error(".sync_data.blocks.transactionProof: Invalid length for list")), false);
+  assert.equal(isLogsCompletenessUnsupportedError(new Error("proof verification failed: omitted log in block 2000")), false);
+  assert.equal(isLogsCompletenessUnsupportedError(new Error("request timeout")), false);
+});
+
+test("unsupported prover fails closed by default with explicit warning and unsupported-prover status", async () => {
+  const unsupported: Eip1193Request = {
+    async request() {
+      throw new Error("prover does not support logs_completeness");
+    },
+  };
+  const r = await readVerifiedAnnouncementLogs({
+    verified: client({ logsAt: [1000, 1990] }),
+    complete: unsupported,
+    filter: F,
+    fromBlock: 1000,
+    toBlock: 2000,
+    newestWindow: 64,
+  });
+  assert.equal(r.completenessStatus, "unsupported-prover");
+  assert.equal(r.completeRange, null);
+  assert.deepEqual(r.verifiedOnlyRange, [1000, 1936]);
+  assert.deepEqual(r.warnings, [COMPLETENESS_UNSUPPORTED_WARNING]);
+  assert.equal(r.failures.length, 2);
+  assert.equal(r.telemetry.outcomes.completeness_unsupported, 2);
+});
+
+test("allowCompletenessFallback: true falls back to verified-only with warning when prover lacks completeness", async () => {
+  const unsupported: Eip1193Request = {
+    async request() {
+      throw new Error("prover does not support logs_completeness");
+    },
+  };
+  const events: VerifiedReadTelemetryEvent[] = [];
+  const r = await readVerifiedAnnouncementLogs({
+    verified: client({ logsAt: [1000, 1990] }),
+    complete: unsupported,
+    filter: F,
+    fromBlock: 1000,
+    toBlock: 2000,
+    newestWindow: 64,
+    allowCompletenessFallback: true,
+    onChunkTelemetry: (e) => events.push(e),
+  });
+  assert.equal(r.completenessStatus, "fallback-verified-only");
+  assert.equal(r.completeRange, null);
+  assert.deepEqual(r.verifiedOnlyRange, [1000, 2000]);
+  assert.equal(r.logs.length, 2);
+  assert.equal(r.failures.length, 0);
+  assert.deepEqual(r.warnings, [COMPLETENESS_UNSUPPORTED_WARNING]);
+  assert.equal(r.telemetry.outcomes.completeness_unsupported, 2);
+  assert.equal(events.filter((e) => e.phase === "fallback" && e.outcome === "ok").length, 2);
+  assert.ok(r.telemetry.totalLatencyMs >= 0);
+  // Telemetry contains no addresses, topics, or keys
+  for (const e of events) {
+    assert.deepEqual(Object.keys(e).sort(), ["blockCount", "latencyMs", "outcome", "phase"]);
+  }
+});
+
+test("allowCompletenessFallback: true NEVER falls back on a proof/omission rejection", async () => {
+  const proofFail: Eip1193Request = {
+    async request() {
+      throw new Error("proof verification failed: omitted log in block 1990");
+    },
+  };
+  const vc: [number, number][] = [];
+  const r = await readVerifiedAnnouncementLogs({
+    verified: client({ logsAt: [1000, 1990], calls: vc }),
+    complete: proofFail,
+    filter: F,
+    fromBlock: 1000,
+    toBlock: 2000,
+    newestWindow: 64,
+    allowCompletenessFallback: true,
+  });
+  assert.equal(r.completenessStatus, "failed");
+  assert.equal(r.completeRange, null);
+  assert.equal(r.warnings.length, 0);
+  assert.equal(r.failures.length, 2);
+  assert.equal(r.telemetry.outcomes.proof_or_rpc_error, 2);
+  // Verified client was never called for the newest window [1937..2000]
+  assert.ok(vc.every(([, b]) => b <= 1936));
+});
+
+test("non-array eth_getLogs response is rejected as invalid_response failure", async () => {
+  const bad: Eip1193Request = {
+    async request() {
+      return { error: "not an array" };
+    },
+  };
+  const r = await readVerifiedAnnouncementLogs({
+    verified: bad,
+    filter: F,
+    fromBlock: 1000,
+    toBlock: 1010,
+  });
+  assert.equal(r.verifiedOnlyRange, null);
+  assert.equal(r.failures.length, 1);
+  assert.match(r.failures[0]!.error, /returned no list/);
+  assert.equal(r.telemetry.outcomes.invalid_response, 1);
+});
+
+test("verifiedChunk is capped at MAX_GETLOGS_BLOCKS (9,999 inclusive)", async () => {
+  const vc: [number, number][] = [];
+  await readVerifiedAnnouncementLogs({
+    verified: client({ calls: vc }),
+    filter: F,
+    fromBlock: 0,
+    toBlock: 15000,
+    verifiedChunk: 50000,
+  });
+  assert.deepEqual(vc, [[0, 9998], [9999, 15000]]);
 });
