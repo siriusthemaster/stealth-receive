@@ -160,11 +160,23 @@ describe('commitments with the Section 2.2 checks', () => {
   it('rejects bytes that match their hash but fail Section 2.2', () => {
     const badLength = '0x' + '02'.repeat(100);
     const badPoint = '0x' + '05'.repeat(1634);
-    const badEk = META.slice(0, 2 + 132) + 'ff'.repeat(1184);
+    // 66 bytes of public keys plus a 1568-byte invalid ML-KEM-1024 encapsulation key: 1634 bytes,
+    // so the input passes the length guard and is rejected by the encapsulation key check itself.
+    const valid = generatePqKeys({ master: MASTER }).metaAddress;
+    const badEk = valid.slice(0, 2 + 132) + 'ff'.repeat(1568);
 
-    for (const bad of [badLength, badPoint, badEk]) {
+    expect((badEk.length - 2) / 2).toBe(1634);
+
+    for (const bad of [badLength, badPoint]) {
       expect(() => verifyCommittedMetaAddress(bad, commitmentOfBytes(bad))).toThrow(StealthError);
     }
+
+    expect(() => verifyCommittedMetaAddress(badEk, commitmentOfBytes(badEk))).toThrow(/encapsulation key check/);
+
+    // The historical 1250-byte ML-KEM-768 scheme 3 fixture matches its commitment but is no longer a
+    // valid scheme 3 meta-address under the ML-KEM-1024 default.
+    expect(commitmentOfBytes(META)).toBe(COMMITMENT);
+    expect(() => verifyCommittedMetaAddress(META, COMMITMENT)).toThrow(/1634 bytes/);
   });
 
   it('the commitKeys and commitHash calldata carry the same commitment', () => {
