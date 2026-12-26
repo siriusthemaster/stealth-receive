@@ -51,6 +51,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/receive-flow.test.ts` | Receive flow | Full recipient setup, publish, scan, claim flow |
 | `test/pq/receiver-sdk.test.ts` | Receiver SDK | High-level receiver facade |
 | `test/pq/receiver.test.ts` | Key-holding receiver handle | `createReceiver`, `close()` zeroization, scan benchmark |
+| `test/pq/regression-hex-multicall-lock-fork.test.ts` | Input, batch and lock regressions | Odd-length hex rejected, string schemeId never matches, `safeLogNumber` hex vs decimal, failed account-facts or balance leg never reported as stated, `lock()` effective before the next call |
 | `test/pq/retired-suite.test.ts` | Retired suites | Rejection of retired/downgraded suite IDs |
 | `test/pq/schemeid-normalize.test.ts` | Scheme ID normalization | Rejects non-uint256 scheme IDs with skip instead of throw |
 | `test/pq/scanner.test.ts` | Announcement scanner | Batch scanning, view-tag rejection, false-positive handling |
