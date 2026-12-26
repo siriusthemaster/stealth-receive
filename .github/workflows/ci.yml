@@ -26,4 +26,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:offline
+      - run: npm run verify:offline-recovery
       - run: npm run build
