@@ -36,15 +36,27 @@ const ALIASES: Record<string, PayLinkChain["key"]> = {
   "arbitrum-one": "arb",
 };
 
-/** Chain key from a key, alias, decimal id or hex id. Unknown or empty input means Ethereum, as on /r. */
+/** Thrown when a non-empty chain input does not match a verified PAY_LINK_CHAINS entry. */
+export class UnsupportedChainError extends Error {
+  readonly chain: string;
+  constructor(chain: string) {
+    super(`Unsupported pay-link chain: ${chain}`);
+    this.name = "UnsupportedChainError";
+    this.chain = chain;
+  }
+}
+
+/** Chain key from a key, alias, decimal id or hex id. Empty/omitted defaults to Ethereum; unknown throws UnsupportedChainError. */
 export function payLinkChain(input?: string | number | null): PayLinkChain {
   const v = String(input ?? "").trim().toLowerCase();
+  if (v === "") return PAY_LINK_CHAINS.eth;
   // Own names only: `in` and a plain index also find `constructor` and `__proto__`, which would come back as the chain.
   if (Object.hasOwn(PAY_LINK_CHAINS, v)) return PAY_LINK_CHAINS[v as PayLinkChain["key"]];
   const alias = Object.hasOwn(ALIASES, v) ? ALIASES[v] : undefined;
   if (alias) return PAY_LINK_CHAINS[alias];
   const byId = Object.values(PAY_LINK_CHAINS).find((c) => String(c.id) === v || c.hex === v);
-  return byId ?? PAY_LINK_CHAINS.eth;
+  if (byId) return byId;
+  throw new UnsupportedChainError(String(input));
 }
 
 /** Decimal ETH string to wei. Returns null unless 0 < amount <= maxEth (default 1 ETH, the /r limit). */

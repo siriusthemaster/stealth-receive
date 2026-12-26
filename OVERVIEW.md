@@ -29,6 +29,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/poisoning.test.ts` | Address poisoning | Known lookalike/poisoning heuristics |
 | `test/anon-credits.test.ts` | Experimental anon credits | Blinded RPC credit accounting and bounds |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
+| `test/audit-med05-med06.test.ts` | Audit hardening (MED-05/06) | Strict pay-link chain validation, Scheme 1 scalar reduction/zero-key guard, PR #494 zero-outbound derivation invariant |
 
 ## Post-Quantum / ERC-8441 scheme 3 suites (`vitest`)
 

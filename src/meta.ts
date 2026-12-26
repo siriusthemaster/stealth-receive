@@ -92,9 +92,17 @@ export function viewTagFromSharedHash(s_h: Uint8Array | string): number {
 
 export function stealthPoint(PSpend: string, s_h: Uint8Array | string) {
   const spend = pointFromHex(PSpend);
-  const scalar = typeof s_h === "string" ? parseHex(s_h) : s_h;
-  const offset = G.multiply(BigInt("0x" + bytesToHex(scalar)));
-  return spend.add(offset);
+  const scalarBytes = typeof s_h === "string" ? parseHex(s_h) : s_h;
+  const scalar = BigInt("0x" + bytesToHex(scalarBytes)) % secp256k1.CURVE.n;
+  if (scalar === 0n) {
+    throw new Error("Invalid stealth offset scalar: reduced to 0 mod n");
+  }
+  const offset = G.multiply(scalar);
+  const point = spend.add(offset);
+  if (point.equals(secp256k1.ProjectivePoint.ZERO)) {
+    throw new Error("Invalid stealth public key: point at infinity");
+  }
+  return point;
 }
 
 export function stealthAddressFromSpendAndShared(PSpend: string, s_h: Uint8Array | string): string {

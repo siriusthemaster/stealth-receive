@@ -99,7 +99,11 @@ const REREAD_BLOCKS: Readonly<Record<PayLinkChain["key"], number>> = Object.free
 
 /** Default of the `rereadBlocks` option for a chain key, alias or id. Unknown chains get the 64 of Ethereum. */
 export function defaultRereadBlocks(chain?: Parameters<typeof payLinkScanConfig>[0]): number {
-  return REREAD_BLOCKS[payLinkScanConfig(chain).key];
+  try {
+    return REREAD_BLOCKS[payLinkScanConfig(chain).key];
+  } catch {
+    return REREAD_BLOCKS.eth;
+  }
 }
 
 /**
