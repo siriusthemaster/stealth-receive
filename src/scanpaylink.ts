@@ -300,11 +300,21 @@ export async function scanPayLink(
   const seenKeys = new Set<string>();
   const countByAddress = new Map<string, number>();
   const foundAddresses = new Set<string>();
+  // Metadata of the first announcement per address, and the addresses with a stored announcement that differs from it.
+  const firstMetadata = new Map<string, string>();
+  const conflicted = new Set<string>();
+  const differsFromFirst = (addr: string, metadata: string): boolean => {
+    const md = metadata.toLowerCase();
+    const first = firstMetadata.get(addr);
+    if (first === undefined) firstMetadata.set(addr, md);
+    return first !== undefined && first !== md;
+  };
   for (const f of state.found) {
     const addr = f.stealthAddress.toLowerCase();
     seenKeys.add(announcementKey(f));
     countByAddress.set(addr, (countByAddress.get(addr) ?? 0) + 1);
     foundAddresses.add(addr);
+    if (differsFromFirst(addr, f.metadata)) conflicted.add(addr);
   }
 
   // At most half of this run's pages go to blocks read before, so a run with tiny pages still moves forward.
@@ -362,16 +372,28 @@ export async function scanPayLink(
           continue;
         }
         const count = countByAddress.get(addr) ?? 0;
-        if (count >= MAX_ANNOUNCEMENTS_PER_ADDRESS) continue;
-        seenKeys.add(key);
-        countByAddress.set(addr, count + 1);
-        foundAddresses.add(addr);
-        state.found.push({
+        const conflict = differsFromFirst(addr, obs.metadata);
+        const full = count >= MAX_ANNOUNCEMENTS_PER_ADDRESS;
+        if (full && (!conflict || conflicted.has(addr))) continue;
+        const entry: ParsedAnnouncement = {
           schemeId: hit.schemeId,
           stealthAddress: hit.stealthAddress,
           ephemeralPublicKey: hit.ephemeralPublicKey,
           ...obs,
-        });
+        };
+        if (conflict) conflicted.add(addr);
+        seenKeys.add(key);
+        if (full) {
+          // Full of copies with one metadata: the last one gives way to the first conflict, at most once per address.
+          // Without this the final scanAnnouncements(state.found) could not set metadataConflict.
+          let last = state.found.length - 1;
+          while (state.found[last]!.stealthAddress.toLowerCase() !== addr) last--;
+          state.found[last] = entry;
+          continue;
+        }
+        countByAddress.set(addr, count + 1);
+        foundAddresses.add(addr);
+        state.found.push(entry);
       }
     }
     state.lastBlock = Math.max(state.lastBlock ?? g, g);

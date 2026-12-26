@@ -169,3 +169,48 @@ test("scanPayLink deduplicates across pages in O(1) and enforces per-address cap
   assert.equal(res.payments[0]!.metadataConflict, true);
   assert.deepEqual(progressFound, [1, 1]);
 });
+
+// 64 forged copies (same forged metadata, other callers) land before the sender's own announcement.
+function forgedFlood() {
+  const s = setup();
+  const forged = Array.from({ length: MAX_ANNOUNCEMENTS_PER_ADDRESS }, (_, i) =>
+    s.log({ metadata: buildEthMetadata(s.pay.viewTag, 1n), caller: i.toString(16).padStart(40, "0"), tx: "0x" + i.toString(16).padStart(64, "0"), block: "0x64", index: "0x" + i.toString(16) }),
+  );
+  const real = (block: string) =>
+    s.log({ metadata: buildErc20Metadata(s.pay.viewTag, USDC, 25_000_000n), caller: "ee".repeat(20), tx: "0x" + "ee".repeat(32), block, index: "0x80" });
+  return { ...s, forged, real };
+}
+
+test("the first conflicting announcement after the cap is kept, not only flagged", () => {
+  const { keys, forged, real } = forgedFlood();
+  const hit = scanAnnouncements([...forged, real("0x65")], keys)[0]!;
+  assert.equal(hit.metadataConflict, true);
+  assert.equal(hit.announcements.length, MAX_ANNOUNCEMENTS_PER_ADDRESS);
+  assert.equal(hit.announcements.at(-1)!.asset?.token, USDC);
+  assert.equal(hit.txHash, forged[0]!.transactionHash, "top-level fields still describe the first log");
+});
+
+for (const [name, realBlock, pageSize] of [["on a later page", 101, 1], ["on the same page", 100, 1], ["in one large page", 101, 100]] as const) {
+  test(`scanPayLink flags and keeps a conflict that arrives after the cap, ${name}, also after a resume`, async () => {
+    const { keys, forged, real } = forgedFlood();
+    const logs = [...forged, real("0x" + realBlock.toString(16))];
+    const rpc = {
+      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+        if (method !== "eth_getLogs") throw new Error(`unexpected method ${method}`);
+        const f = params![0] as { fromBlock: string; toBlock: string };
+        return logs.filter((l) => Number(l.blockNumber) >= Number(f.fromBlock) && Number(l.blockNumber) <= Number(f.toBlock));
+      },
+    };
+    const cursor = { v: 1 as const, chain: "eth" as const, recipient: payLinkScanRecipient(keys), from: 100, lastBlock: null, found: [], pageSize };
+    const check = (r: Awaited<ReturnType<typeof scanPayLink>>) => {
+      assert.equal(r.payments.length, 1);
+      assert.equal(r.payments[0]!.metadataConflict, true);
+      assert.equal(r.state.found.length, MAX_ANNOUNCEMENTS_PER_ADDRESS);
+      assert.equal(r.payments[0]!.announcements.filter((a) => a.asset?.token === USDC && a.asset.amount === "25000000").length, 1);
+    };
+    const first = await scanPayLink("ethereum", keys, rpc, { toBlock: 101, cursor });
+    check(first);
+    // The resumed scan reads blocks 100 and 101 again: nothing is added twice or lost.
+    check(await scanPayLink("ethereum", keys, rpc, { toBlock: 102, cursor: JSON.parse(JSON.stringify(first.state)) }));
+  });
+}
