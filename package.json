@@ -34,7 +34,8 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "test:offline": "SKIP_LIVE=1 npm test",
     "test:recovery": "vitest run test/recovery/anvil-fork-2000block.test.ts",
-    "verify:pins": "node scripts/verify-pins.mjs"
+    "verify:pins": "node scripts/verify-pins.mjs",
+    "verify:offline-recovery": "node scripts/verify-offline-recovery.mjs"
   },
   "keywords": [
     "erc-5564",

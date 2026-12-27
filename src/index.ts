@@ -159,6 +159,7 @@ export {
 
 export {
   ChainIdMismatchError,
+  BlockConsistencyError,
   RpcGateway,
   RpcGatewayError,
   createRpcGateway,
