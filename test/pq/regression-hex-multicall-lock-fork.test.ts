@@ -3,12 +3,16 @@
  * batched reads (account facts, decoy balances), lock taking effect before the next call, and
  * per-chain storage in the wallet kit. Offline, recorded anvil answers only.
  */
+import { encodeAnnounce } from '../../src/announce.js';
+import { COMMITTED_TOPIC, parseCommittedLog } from '../../src/commitments.js';
+import { ANNOUNCEMENT_TOPIC } from '../../src/constants.js';
+import { parseAnnouncementLog } from '../../src/scan.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { parseHex } from '../../src/hex.js';
+import { decodeBytesAt, encodeBytesTail, parseHex } from '../../src/hex.js';
 import { safeLogNumber } from '../../src/lognum.js';
 import { readPqAccountFacts } from '../../src/pq/account-facts.js';
 import { fromHex } from '../../src/pq/bytes.js';
@@ -145,5 +149,78 @@ describe('lock takes effect before the next call', () => {
     expect(ret).toBeUndefined();
     expect(kit.locked).toBe(true);
     await expect(kit.sync()).rejects.toThrow(/locked/);
+  });
+});
+
+describe('hex decoding edge cases', () => {
+  const parsers: [string, (value: string) => Uint8Array][] = [
+    ['parseHex', parseHex],
+    ['pq fromHex', fromHex],
+  ];
+
+  describe.each(parsers)('%s', (_name, parse) => {
+    it.each(['0x', ''])('decodes empty input %j as zero bytes', (value) => {
+      expect(Array.from(parse(value))).toEqual([]);
+    });
+
+    it.each(['0xabc', 'abc'])('rejects odd-length hex %j instead of dropping a nibble', (value) => {
+      expect(() => parse(value)).toThrow(/invalid hex|even number of hex digits/);
+    });
+
+    it.each(['0xABCDEF', '0xAbCdEF', 'ABCDEF', 'AbCdEF'])('decodes uppercase and mixed-case hex %j', (value) => {
+      expect(Array.from(parse(value))).toEqual([0xab, 0xcd, 0xef]);
+    });
+
+    it.each(['0x12zz', '12zz', '0x12 34', '12 34', '0x1234\n'])('rejects non-hex characters in %j', (value) => {
+      expect(() => parse(value)).toThrow(/invalid hex|even number of hex digits/);
+    });
+  });
+});
+
+describe('ABI hex helpers validate every character and require whole bytes', () => {
+  const word = (n: number) => n.toString(16).padStart(64, '0');
+  const tail = (body: string, length: number) => word(length) + body.padEnd(64, '0');
+  const logData = (body: string, length: number) => '0x' + word(64) + word(128) + tail(body, length) + tail(body, length);
+  const log = (data: string) => ({
+    topics: [ANNOUNCEMENT_TOPIC, '0x' + word(1), '0x' + word(1), '0x' + word(1)],
+    data,
+    blockNumber: '0x1',
+    transactionHash: '0x' + word(2),
+  });
+  const committed = (data: string) => ({
+    topics: [COMMITTED_TOPIC, '0x' + word(1), '0x' + word(3), '0x' + word(4)],
+    data,
+    blockNumber: '0x1',
+    transactionHash: '0x' + word(2),
+  });
+  const announce = (metadata: string) =>
+    encodeAnnounce({ stealthAddress: '0x' + '11'.repeat(20), ephemeralPublicKey: '0x02' + '11'.repeat(32), metadata });
+
+  it('encodes and decodes empty, uppercase and mixed-case hex', () => {
+    expect(encodeBytesTail('0x')).toBe(word(0));
+    expect(announce('0x').endsWith(word(0))).toBe(true);
+    expect(encodeBytesTail('0xAbCdEF')).toBe(tail('AbCdEF', 3));
+    expect(decodeBytesAt('0x' + word(0), 0)).toBe('0x');
+    expect(decodeBytesAt('0x' + tail('AbCdEF', 3), 0)).toBe('0xAbCdEF');
+    expect(parseAnnouncementLog(log(logData('AbCdEF', 3)))?.metadata).toBe('0xAbCdEF');
+    expect(parseCommittedLog(committed('0x' + word(32) + tail('AbCdEF', 3)))?.stealthMetaAddress).toBe('0xabcdef');
+  });
+
+  it.each(['0xabc', 'abc', '0x12zz', '12zz', '0x12 34', '12 34'])('rejects malformed ABI input %j', (bad) => {
+    expect(() => encodeBytesTail(bad)).toThrow(/invalid hex/);
+    expect(() => announce(bad)).toThrow(/invalid hex/);
+    expect(() => decodeBytesAt(bad, 0)).toThrow(/invalid hex/);
+    expect(parseAnnouncementLog(log(bad))).toBeNull();
+    expect(parseCommittedLog(committed(bad))).toBeNull();
+  });
+
+  it.each(['a', 'zz', '  '])('rejects an announcement or commitment log with trailing %j', (suffix) => {
+    expect(parseAnnouncementLog(log(logData('AbCdEF', 3) + suffix))).toBeNull();
+    expect(parseCommittedLog(committed('0x' + word(32) + tail('AbCdEF', 3) + suffix))).toBeNull();
+  });
+
+  it('rejects non-hex characters inside an ABI payload', () => {
+    expect(parseAnnouncementLog(log(logData('12zz', 2)))).toBeNull();
+    expect(parseCommittedLog(committed('0x' + word(32) + tail('12zz', 2)))).toBeNull();
   });
 });

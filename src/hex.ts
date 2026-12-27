@@ -59,6 +59,7 @@ export function selector(sig: string): string {
 
 export function encodeBytesTail(hex: string): string {
   const b = strip0x(hex);
+  parseHex(b);
   const len = b.length / 2;
   const padded = b.padEnd(Math.ceil(b.length / 64) * 64, "0");
   return pad32(len.toString(16)) + padded;
@@ -66,6 +67,14 @@ export function encodeBytesTail(hex: string): string {
 
 export function decodeBytesAt(dataHex: string, offsetBytes: number): string {
   const d = strip0x(dataHex);
-  const len = Number(BigInt("0x" + d.slice(offsetBytes * 2, offsetBytes * 2 + 64)));
-  return "0x" + d.slice(offsetBytes * 2 + 64, offsetBytes * 2 + 64 + len * 2);
+  parseHex(d);
+  const at = offsetBytes * 2;
+  if (!Number.isSafeInteger(offsetBytes) || offsetBytes < 0 || at + 64 > d.length) {
+    throw new Error("invalid ABI bytes offset");
+  }
+  const len = Number(BigInt("0x" + d.slice(at, at + 64)));
+  if (!Number.isSafeInteger(len) || at + 64 + len * 2 > d.length) {
+    throw new Error("invalid ABI bytes length");
+  }
+  return "0x" + d.slice(at + 64, at + 64 + len * 2);
 }

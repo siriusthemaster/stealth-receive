@@ -2,7 +2,7 @@ import { safeLogNumber } from "./lognum.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { ANNOUNCEMENT_TOPIC, SCHEME_ID } from "./constants.js";
 import { spendPrivateKeyFrom } from "./derive.js";
-import { checksumAddress, decodeBytesAt, isHexBytes, strip0x, toHex } from "./hex.js";
+import { checksumAddress, decodeBytesAt, isHexBytes, parseHex, strip0x, toHex } from "./hex.js";
 import {
   hashSharedSecret,
   pointFromHex,
@@ -163,6 +163,7 @@ export function parseAnnouncementLog(log: RpcLog): ParsedAnnouncement | null {
     const caller = checksumAddress("0x" + strip0x(t[3] || "").slice(24));
     const data = log.data || "0x";
     const d = strip0x(data);
+    parseHex(d);
     const o1 = Number(BigInt("0x" + d.slice(0, 64)));
     const o2 = Number(BigInt("0x" + d.slice(64, 128)));
     const ephemeralPublicKey = decodeBytesAt(data, o1);
