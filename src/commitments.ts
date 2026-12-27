@@ -224,6 +224,7 @@ export function parseCommittedLog(log: CommittedRpcLog): CommittedLog | null {
     if (t.length !== 4 || t[0]!.toLowerCase() !== COMMITTED_TOPIC) return null;
     const data = strip0x(log.data ?? "");
     if (data.length < 128) return null;
+    parseHex(data);
     const offset = Number(BigInt("0x" + data.slice(0, 64)));
     const len = Number(BigInt("0x" + data.slice(offset * 2, offset * 2 + 64)));
     const start = offset * 2 + 64;
