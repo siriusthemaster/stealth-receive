@@ -26,6 +26,12 @@ Fixed (pay links)
 
 * `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).
 
+Fixed (dual finish and compliance export)
+
+* `DualFinishTracker.submitViaRelayerOrFallback` submits a payment at most once per tracker. Before, a double click sent two relay calls, a submitted or confirmed payment was relayed again, and the own-wallet fallback still ran when the payment confirmed during a failed relay call. Now a concurrent call shares the running result, and a submitted or confirmed payment is returned with no relay or wallet call. A payment whose relay call failed can still be submitted again.
+* `computeReceiptsRoot` and `buildComplianceBundle` give one root for one set of receipts. Before, several receipts of one transaction to one stealth address (for example ETH and USDC) gave a root that depended on input order, and the sort used `localeCompare`, so a Danish or Norwegian locale could give another root. In other cases the root is unchanged.
+* Tests: `test/whale-compliance-recovery.test.ts`.
+
 Fixed (missed payments near the chain head)
 
 * `scanPayLink` and the wallet kit's `sync()` read up to the chain head and never read those blocks again. When the node answering `eth_getLogs` was a little behind (it may return the logs it has and no error), or a reorg replaced the last blocks, a payment there was never found by later scans. Both now read the last blocks before the cursor again: 3 minutes of blocks on that chain, at least 64 (new option `rereadBlocks`, 0 turns it off). The cursor never moves back and a payment is returned once. Both also update the block, transaction hash and log index of a payment a reorg moved; `prepareSweep` needs the block. The funds were not lost: a scan from an earlier block finds the payment.
