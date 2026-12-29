@@ -1,8 +1,8 @@
 /**
  * Drop-in ERC-8441 scheme 3 receive for a wallet: the one-day integration.
  *
- * The wallet keeps every signature. This module only reads the chain (eth_blockNumber, eth_getLogs,
- * eth_getBalance, eth_getCode, eth_estimateGas, eth_gasPrice) and returns unsigned transactions.
+ * The wallet keeps every signature. This module only reads the chain (eth_chainId, eth_blockNumber,
+ * eth_getLogs, eth_getBalance, eth_getCode, eth_estimateGas, eth_gasPrice) and returns unsigned transactions.
  *
  *   const kit = createStealthWalletKit({ provider, storage, account, startBlock });
  *   const sig = await wallet.signMessage(kit.keyRequest().message);   // the user signs once
@@ -69,7 +69,8 @@ export type StealthWalletKitOptions = {
   /** The wallet account (registrant) the stealth keys belong to. Namespaces storage; never used as an implicit sweep destination (H1/H3). */
   account: string;
   /**
-   * Optional explicit chain id when the provider does not expose eth_chainId. Otherwise read via eth_chainId on each sync.
+   * Optional explicit chain id when the provider does not expose eth_chainId. Otherwise read via eth_chainId on each sync,
+   * and again before each page is stored; a failed read is an error, and so is a chain switch during a sync.
    * With neither, the chain is unknown and `rereadBlocks` is 64, about 13 seconds on Base.
    */
   chainId?: number | bigint | string;
@@ -181,6 +182,19 @@ export type StealthWalletKit = {
 /** Pages per sync for blocks read before. Without a limit, a node that allows 10 blocks per request gets 90 of them on Base. */
 const REREAD_PAGES = 20;
 
+/** The provider does not implement the method: JSON-RPC -32601, EIP-1193 4200, or the usual texts. Looks into wrapped errors. */
+function isMethodMissingError(e: unknown): boolean {
+  let at = e as { code?: unknown; message?: unknown; cause?: unknown; error?: unknown } | null | undefined;
+
+  for (let depth = 0; depth < 4 && at !== null && typeof at === 'object'; depth++) {
+    if (at.code === -32601 || at.code === 4200) return true;
+    if (/method not found|(unsupported|unknown) method|method\b.{0,40}\b(not (supported|found|available|implemented)|does not exist)/i.test(String(at.message ?? ''))) return true;
+    at = (at.cause ?? at.error) as typeof at;
+  }
+
+  return false;
+}
+
 const num = (v: unknown): number => Number(BigInt(String(v)));
 const q = (v: bigint): Hex => `0x${v.toString(16)}`;
 
@@ -196,13 +210,17 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
   const announcerKey = (opts.announcer ?? 'default').toLowerCase();
   const resolveChainId = async (): Promise<string> => {
     if (opts.chainId !== undefined) return String(BigInt(opts.chainId));
+    let raw: unknown;
     try {
-      const raw = await rpc('eth_chainId');
-      if (raw !== null && raw !== undefined && raw !== '') return String(BigInt(String(raw)));
-    } catch {
-      // Fallback only if provider does not implement eth_chainId (e.g. minimal single-chain mocks).
+      raw = await rpc('eth_chainId');
+    } catch (e) {
+      // Only a provider without the method falls back. Any other failure (timeout, disconnect) must not switch the
+      // storage scope: the stored payments would read as an empty list.
+      if (isMethodMissingError(e)) return 'unknown';
+      throw e;
     }
-    return 'unknown';
+    if (/^(0x[0-9a-f]+|[0-9]+)$/i.test(String(raw)) && BigInt(String(raw)) > 0n) return String(BigInt(String(raw)));
+    throw new StealthError('invalid-abi', `eth_chainId returned no chain id: ${String(raw)}`);
   };
   const keysForScope = async () => {
     const cid = await resolveChainId();
@@ -286,8 +304,9 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
     async sync(o = {}) {
       live();
       const keys = scanKeys();
-      const head = o.toBlock ?? num(await rpc('eth_blockNumber'));
+      // The chain before the head: a switch between the two reads is then caught by the check before each write.
       const { cid, keyCursor, keyPayments, keyPage } = await keysForScope();
+      const head = o.toBlock ?? num(await rpc('eth_blockNumber'));
       const stored = await storage.get(keyCursor);
       const from = stored != null ? Number(stored) : opts.startBlock;
       const reread = stored != null ? opts.rereadBlocks ?? defaultRereadBlocks(cid) : 0;
@@ -323,6 +342,10 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
           }
           throw e;
         }
+
+        // The user can switch networks at any await. These logs, or the head, may be another chain's: store nothing.
+        const now = await resolveChainId();
+        if (now !== cid) throw new StealthError('invalid-abi', `the provider's chain changed during sync (${cid} to ${now}): call sync again`);
 
         pages++;
         for (const p of scanHybridLogs(logs, keys)) {

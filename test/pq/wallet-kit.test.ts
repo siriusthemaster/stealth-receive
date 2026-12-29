@@ -76,7 +76,7 @@ function chain() {
           return balances.has(to) || code.has(to) ? '0x5208' : `0x${(204_600).toString(16)}`;
         }
         default:
-          throw new Error(`unexpected ${method}`);
+          throw Object.assign(new Error(`unexpected ${method}`), { code: -32601 });
       }
     },
   };

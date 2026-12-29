@@ -20,7 +20,7 @@ This document is a plan for a wallet team to ship it in one working day. It is n
 
 Hybrid is the default. `unlock` also returns `classicMetaAddress` (scheme 1) and `registerTxs` (scheme 1, then scheme 3), `sync` covers both schemes with one `eth_getLogs` filter, and `prepareSweep` works for payments of either scheme. Pass `schemes: [3]` for scheme 3 only. Existing scheme 1 users pass their keys with `unlock(signature, { classicKeys: { pSpend, pView } })`.
 
-Pass `chainId` (for example `8453` for Base) when the provider may not answer `eth_chainId`. Without either, the kit does not know the chain and `sync()` reads only the last 64 blocks again, about 13 seconds on Base.
+Pass `chainId` (for example `8453` for Base) when the provider does not support `eth_chainId`. A failed `eth_chainId` read, or a network switch during `sync()`, throws: call it again. With neither `chainId` nor `eth_chainId`, the kit does not know the chain and `sync()` reads only the last 64 blocks again, about 13 seconds on Base.
 
 Storage holds public data only: the cursor, the accepted page size and the found payments (address, block, tx hash, amount). No key, tracking key or one-time key is ever written. Tests check this.
 
