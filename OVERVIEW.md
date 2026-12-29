@@ -30,6 +30,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/anon-credits.test.ts` | Experimental anon credits | Blinded RPC credit accounting and bounds |
 | `test/rpc-gateway.test.ts` | RPC gateway failover | Primary node, fast-evict on stalled/429/-32005, hedged racing fallback, strict chainId validation |
 | `test/rpc-failover-race.test.ts` | RPC race and failover | Sequential stuck-node racing, busy/rate-limited/exhausted skip, custom RPC leads while public RPCs rotate, chainId and block consistency rejection |
+| `test/rpc-gateway-node-errors.test.ts` | RPC gateway node-side errors | Unsupported method, internal error and missing block or state go to the next node; reverts and call errors stay final |
 | `test/safe-storage.test.ts` | Privacy-browser storage guards | `try/catch` wrappers for `localStorage`, `indexedDB`, and `KitStorage` with in-memory fallback |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
 | `test/offline-recovery-code-hash.test.ts` | Offline recovery code hash | Pinned SHA-256 of the single-file HTML, CSP script hash, tamper rejection, zero outbound calls |
