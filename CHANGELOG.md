@@ -22,6 +22,11 @@ Added
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
 
+Fixed (unusable RPC answers read as empty)
+
+* `readRegistryEntry` (`/pq`) returned `null` ("not registered") for any answer shorter than 64 bytes, for example the `0x` of an `eth_call` to an address without code. When only the scheme 3 read failed that way, `resolveRecipient` fell back to scheme 1 with the reason "no scheme 3 key registered" although the recipient has a scheme 3 key, and `migrateToHybrid` reported `new` without the note that a registered key gets replaced. It now throws `StealthError` (`invalid-abi`). An empty entry is 64 bytes and still gives `null`. Behaviour change: on a chain without the registry these calls throw instead of reporting an unregistered recipient. One test (fails on the old code).
+* `readBalancesWithDecoys` read an `eth_getBalance` answer of `""` or `[]` as a balance of 0, and an answer of `null` or `"0x"` for one address threw a raw error and lost the balances of all the others. Such an answer is now `null` in `balances` with a message in `errors` for that address only. Two tests (one fails on the old code).
+
 Fixed (pay links)
 
 * `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).

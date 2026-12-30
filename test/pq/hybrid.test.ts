@@ -345,6 +345,29 @@ describe('payer: pick the scheme from the registry', () => {
     expect(viaHybrid.metadata.length).toBe(direct.metadata.length);
   });
 
+  it('an answer too short to be ABI bytes is a failed read, not an unregistered recipient', async () => {
+    const c = chain();
+    const bob = generateHybridKeys({ master: '0x' + '42'.repeat(32) });
+
+    c.entries.set(`${BOB}:3`, fromHex(bob.pq.metaAddress));
+    c.entries.set(`${BOB}:1`, fromHex(bob.classic!.metaAddress));
+
+    for (const short of ['0x', word('20')]) {
+      // Only the scheme 3 read fails; the scheme 1 read is answered.
+      const rpc = async (args: { method: string; params?: unknown[] }): Promise<unknown> => {
+        const { data } = (args.params as [{ data: string }])[0];
+
+        return BigInt(`0x${data.slice(74, 138)}`) === 3n ? short : c.provider.request(args);
+      };
+
+      await expect(readRegistryEntry(rpc, BOB, 3)).rejects.toThrow(StealthError);
+      // Before: a silent payment under scheme 1 with the reason "no scheme 3 key registered".
+      await expect(resolveRecipient(rpc, { registrant: BOB })).rejects.toThrow(/registry/);
+      // Before: status "new", without the note that a registered key gets replaced.
+      await expect(migrateToHybrid(rpc, { registrant: BOB, master: '0x' + '43'.repeat(32) })).rejects.toThrow(/registry/);
+    }
+  });
+
   it('readRegistryEntry returns null for an empty entry', async () => {
     const c = chain();
 
