@@ -31,6 +31,10 @@ Fixed (pay links)
 
 * `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).
 
+Fixed (RPC gateway)
+
+* `RpcGateway` rejected `safe` and `finalized` blocks more than `maxHeadLag` (64) blocks behind the head as stale and rested every node that returned one. A finalized block normally trails by 64 blocks or more, so the call failed on healthy nodes. The lag rule now covers only `eth_blockNumber` and the `latest` block.
+* `RpcGateway` kept the first hash seen for any block, so after an ordinary reorg near the tip it rejected honest nodes. A hash is now held fixed only for blocks at least 64 below the highest head seen. Tests: `test/rpc-gateway-finality-reorg.test.ts`.
 Fixed (storage guards, saved payments hidden after one failed write)
 
 * `guardStorage` (used by `createStealthWalletKit`), `safeLocalStorage` and `safeIndexedDB` stopped reading the storage after the first failure, so one write over quota made every value saved by an earlier session read as `null`: `payments()` could return an empty list, and `sync()` could start again from `startBlock`. Reads now still go to the storage; values written or removed in this session win, and a value read earlier is served if reads fail too. As before, nothing more is written after the first failure. The saved data was not lost: a reload showed it again.
