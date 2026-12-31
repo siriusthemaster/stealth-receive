@@ -99,6 +99,27 @@ test("balance errors are reported per real address, decoy errors are ignored", a
   assert.equal(r.queried.length, 4);
 });
 
+test("an unusable balance answer is an error for that address, never 0 and never a failed batch", async () => {
+  const OTHER = "0x" + "bb".repeat(20);
+  for (const bad of [null, undefined, "", "0x", " ", [], {}, true, "0xzz", "-1", -1, 1.5, NaN]) {
+    const c: Eip1193Request = { async request({ params }) { return (params as string[])[0] === OWN ? bad : "0x5"; } };
+    const r = await readBalancesWithDecoys({ client: c, addresses: [OWN, OTHER], decoysPerAddress: 0 });
+    assert.equal(r.balances[OWN], null, `answer ${JSON.stringify(bad)}`);
+    assert.match(r.errors[OWN]!, /eth_getBalance returned no usable balance/);
+    assert.equal(r.balances[OTHER], 5n);
+    assert.equal(r.errors[OTHER], undefined);
+  }
+});
+
+test("usable balance answers keep their value", async () => {
+  for (const [good, want] of [["0x0", 0n], ["0x05", 5n], ["7", 7n], [7, 7n], [7n, 7n]] as const) {
+    const c: Eip1193Request = { async request() { return good; } };
+    const r = await readBalancesWithDecoys({ client: c, addresses: [OWN], decoysPerAddress: 0 });
+    assert.equal(r.balances[OWN], want);
+    assert.deepEqual(r.errors, {});
+  }
+});
+
 test("shuffle is deterministic with an injected random source", async () => {
   const c: Eip1193Request = { async request() { return "0x0"; } };
   const mk = () => readBalancesWithDecoys({ client: c, addresses: [OWN], candidates: ["0x" + "01".repeat(20), "0x" + "02".repeat(20), "0x" + "03".repeat(20)], decoysPerAddress: 3, random: () => 0 });

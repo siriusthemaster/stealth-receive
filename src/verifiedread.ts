@@ -191,6 +191,16 @@ async function derivedFillAddress(seed: Uint8Array, candidates: string[], index:
   return "0x" + Array.from(h.slice(0, 20), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * The balance in one eth_getBalance answer, or null when it carries none. `BigInt(String(answer))` is not enough: it
+ * reads "" and [] as 0, which shows a funded address as empty, and throws on null and "0x".
+ */
+function balanceOf(answer: unknown): bigint | null {
+  if (typeof answer === "bigint") return answer >= 0n ? answer : null;
+  if (typeof answer === "number") return Number.isSafeInteger(answer) && answer >= 0 ? BigInt(answer) : null;
+  return typeof answer === "string" && /^(0x[0-9a-f]+|[0-9]+)$/i.test(answer) ? BigInt(answer) : null;
+}
+
 export async function readBalancesWithDecoys(o: DecoyBalanceOptions): Promise<DecoyBalanceResult> {
   const rnd = o.random ?? secureRandom;
   const real = [...new Set(o.addresses.map((a) => a.toLowerCase()))];
@@ -232,11 +242,9 @@ export async function readBalancesWithDecoys(o: DecoyBalanceOptions): Promise<De
   const errors: Record<string, string> = {};
   for (const a of real) {
     const r = settled[queried.indexOf(a)]!;
-    if (r.status === "fulfilled") balances[a] = BigInt(String(r.value));
-    else {
-      balances[a] = null;
-      errors[a] = errText(r.reason);
-    }
+    balances[a] = r.status === "fulfilled" ? balanceOf(r.value) : null;
+    if (r.status === "rejected") errors[a] = errText(r.reason);
+    else if (balances[a] === null) errors[a] = "eth_getBalance returned no usable balance";
   }
   return { balances, errors, queried, decoysFromScan, decoysRandom: decoys.length - decoysFromScan };
 }

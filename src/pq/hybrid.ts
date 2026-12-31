@@ -290,12 +290,20 @@ async function call(rpc: Rpc, to: string, data: string): Promise<string> {
   return String(await (typeof rpc === 'function' ? rpc(args) : rpc.request(args)));
 }
 
-/** The raw ERC-6538 entry for `(registrant, schemeId)`: `null` when empty. Reads one `eth_call`. */
+/**
+ * The raw ERC-6538 entry for `(registrant, schemeId)`: `null` when empty. Reads one `eth_call`.
+ *
+ * The registry answers an empty entry with 64 bytes (offset and length 0). Anything shorter, such as the `0x` of an
+ * address without code, is not an answer from the registry and throws `invalid-abi`: read as "not registered", it would
+ * make a payer fall back to scheme 1 for a recipient who has a scheme 3 key.
+ */
 export async function readRegistryEntry(rpc: Rpc, registrant: string, schemeId: number, registry: string = REGISTRY): Promise<Uint8Array | null> {
   const result = await call(rpc, registry, encodeStealthMetaAddressOf(registrant, schemeId));
   const data = fromHex(result);
 
-  if (data.length < 64) return null;
+  if (data.length < 64) {
+    throw new StealthError('invalid-abi', `the ERC-6538 registry at ${registry} gave no usable answer for schemeId ${schemeId}: check the RPC, its chain and the registry address`);
+  }
 
   const value = decodeBytesAt(data, 0);
 
