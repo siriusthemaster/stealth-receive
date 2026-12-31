@@ -68,6 +68,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/verifier-160.test.ts` | 160-bit PQ defaults | SLH-DSA-SHA2-192s default local verifier checks |
 | `test/pq/verifier-pin.test.ts` | Verifier pinning | Address + codehash + parameter-set pin enforcement |
 | `test/pq/verifier.test.ts` | PQ verifier abstraction | ML-DSA-44 and SLH-DSA-SHA2-128s local verification |
+| `test/pq/wallet-kit-chain-scope.test.ts` | Wallet kit | Failed or empty `eth_chainId` reads throw, and a network switch during `sync()` stores nothing from the other chain |
 | `test/pq/wallet-kit.test.ts` | Wallet kit | High-level wallet sync, storage, and sweep preparation |
 | `test/pq/zack-security.test.ts` | Security regressions | Explicit sweep destination, null `eth_getLogs` rejection, wallet-kit cursor bound to chain and schemes |
 | `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |
