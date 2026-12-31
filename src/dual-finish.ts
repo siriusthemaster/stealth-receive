@@ -43,6 +43,7 @@ export class DualFinishTracker {
   private readonly key = "ephemeral:dark-sweep:payments:v1";
   private readonly records = new Map<string, PaymentRecord>();
   private readonly storage: StorageLike | null;
+  private readonly inFlight = new Map<string, Promise<PaymentRecord>>();
 
   constructor(storage: StorageLike | null = null) {
     this.storage = storage;
@@ -126,6 +127,11 @@ export class DualFinishTracker {
   /**
    * Relay submission with zero phantom pending rows on relay failure:
    * Only commits SUBMITTED_RELAYER after relayer accepts and returns a txHash.
+   *
+   * Submits a payment at most once per tracker: a call made while another is running shares its result,
+   * and a payment that is already submitted or confirmed is returned as it is, with no relay or wallet
+   * call. If both paths fail, the payment can be submitted again. To replace a submitted transaction
+   * that never lands, send the new one yourself and record it with `advance`.
    */
   async submitViaRelayerOrFallback(
     paymentId: string,
@@ -135,8 +141,33 @@ export class DualFinishTracker {
     const rec = this.records.get(paymentId);
     if (!rec) throw new Error(`Unknown paymentId: ${paymentId}`);
 
+    const running = this.inFlight.get(paymentId);
+    if (running) return running;
+    if (this.isSubmitted(rec)) return rec;
+
+    const run = this.submitOnce(paymentId, relayCall, ownWalletFallback);
+    this.inFlight.set(paymentId, run);
+    try {
+      return await run;
+    } finally {
+      this.inFlight.delete(paymentId);
+    }
+  }
+
+  private isSubmitted(rec: PaymentRecord): boolean {
+    return STAGE_ORDER[rec.stage] >= STAGE_ORDER.SUBMITTED_RELAYER;
+  }
+
+  private async submitOnce(
+    paymentId: string,
+    relayCall: () => Promise<{ ok: true; txHash: string } | { ok: false; reason: string }>,
+    ownWalletFallback?: () => Promise<{ txHash: string }>
+  ): Promise<PaymentRecord> {
     const relayRes = await relayCall();
+    // A chain watcher may have advanced the payment while the relay call was running.
+    const current = this.records.get(paymentId)!;
     if (relayRes.ok) {
+      if (current.stage === "CONFIRMED") return current;
       return this.advance(
         paymentId,
         "SUBMITTED_RELAYER",
@@ -146,8 +177,10 @@ export class DualFinishTracker {
     }
 
     // Relay failed: DO NOT write a phantom SUBMITTED_RELAYER row.
-    if (ownWalletFallback) {
+    if (ownWalletFallback && !this.isSubmitted(current)) {
       const direct = await ownWalletFallback();
+      const latest = this.records.get(paymentId)!;
+      if (latest.stage === "CONFIRMED") return latest;
       return this.advance(
         paymentId,
         "SUBMITTED_OWN_WALLET",

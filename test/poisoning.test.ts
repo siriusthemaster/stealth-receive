@@ -35,3 +35,12 @@ test("eth_getCode on a delegated look-alike warns, an unlisted delegate does not
   assert.equal(other.knownPoisoning, false);
   assert.equal(other.warning, null);
 });
+
+test("a getCode answer that is not hex throws instead of passing as an account without code", async () => {
+  for (const bad of [null, undefined, "", "0xef0", "not hex", {}]) {
+    await assert.rejects(checkRecipientPoisoning(R, getCodeFromProvider({ request: async () => bad })), /eth_getCode returned no code/);
+  }
+  const eoa = await checkRecipientPoisoning(R, getCodeFromProvider({ request: async () => "0x" }));
+  assert.equal(eoa.code, "0x");
+  assert.equal(eoa.warning, null);
+});

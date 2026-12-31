@@ -17,7 +17,10 @@
  *  - Answers are trusted only after the endpoint's chainId matched and the answer is consistent
  *    with the chain: block quantities are canonical hex, a block returned for a numbered request
  *    carries that number, and a head that is more than maxHeadLag blocks behind the highest head
- *    this gateway has already seen is rejected as stale.
+ *    this gateway has already seen is rejected as stale. "safe" and "finalized" blocks trail the
+ *    head by design, so the lag rule covers only eth_blockNumber and the "latest" block.
+ *  - A block at least REORG_DEPTH below that head must keep the hash first seen for it. Blocks
+ *    nearer the tip may change hash in an ordinary reorg.
  */
 import type { Eip1193Request } from "./verifiedread.js";
 
@@ -115,7 +118,8 @@ const BUSY_RE = /rate.?limit|too many requests|unavailable|over capacity|compute
 
 const QUANTITY_RE = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/u;
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/u;
-const BLOCK_TAGS = new Set(["latest", "pending", "safe", "finalized", "earliest"]);
+/** Blocks this far below the highest head seen are treated as settled: their hash must not change. */
+const REORG_DEPTH = 64n;
 
 function parseQuantity(raw: unknown): bigint | null {
   if (typeof raw !== "string" || !QUANTITY_RE.test(raw)) return null;
@@ -399,12 +403,12 @@ export class RpcGateway {
         if (QUANTITY_RE.test(tag) && num !== null && num !== BigInt(tag)) {
           this.inconsistent(url, method, `asked for block ${BigInt(tag)} but got block ${num}`);
         }
-        if (BLOCK_TAGS.has(tag) && tag !== "earliest" && tag !== "pending" && num !== null) this.noteHead(url, method, num);
+        if (tag === "latest" && num !== null) this.noteHead(url, method, num);
       }
       if (method === "eth_getBlockByHash" && typeof tag === "string" && tag.toLowerCase() !== (block.hash as string).toLowerCase()) {
         this.inconsistent(url, method, "returned block hash differs from the requested hash");
       }
-      if (num !== null) {
+      if (num !== null && this.bestHead !== null && num + REORG_DEPTH <= this.bestHead) {
         const key = num.toString();
         const seen = this.blockHashes.get(key);
         const hash = (block.hash as string).toLowerCase();
