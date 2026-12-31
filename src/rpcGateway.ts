@@ -10,11 +10,17 @@
  *    candidate only; candidates join one at a time, and the first trusted answer wins.
  *  - Busy / rate-limited nodes rest for restMs; nodes out of quota (exhausted) rest longer
  *    (spentRestMs); wrong-chain nodes rest for wrongChainRestMs and are never retried while resting.
+ *  - A node that cannot serve a request itself (method not supported, internal error, block or state
+ *    it does not hold) is passed over for that request but not rested. A revert, or any other error
+ *    about the call, is the chain's answer: it is thrown at once and no other node is asked.
  *  - A node that was still silent when a later node answered rests briefly (slowRestMs).
  *  - Answers are trusted only after the endpoint's chainId matched and the answer is consistent
  *    with the chain: block quantities are canonical hex, a block returned for a numbered request
  *    carries that number, and a head that is more than maxHeadLag blocks behind the highest head
- *    this gateway has already seen is rejected as stale.
+ *    this gateway has already seen is rejected as stale. "safe" and "finalized" blocks trail the
+ *    head by design, so the lag rule covers only eth_blockNumber and the "latest" block.
+ *  - A block at least REORG_DEPTH below that head must keep the hash first seen for it. Blocks
+ *    nearer the tip may change hash in an ordinary reorg.
  */
 import type { Eip1193Request } from "./verifiedread.js";
 
@@ -64,6 +70,14 @@ class JsonRpcExecutionError extends Error {
   }
 }
 
+/** The node could not serve this request, which says nothing about the call: ask the next node. */
+class NodeSideRpcError extends Error {
+  constructor(code: number, message: string) {
+    super(`RPC ${code}: ${message}`);
+    this.name = "NodeSideRpcError";
+  }
+}
+
 export type RpcGatewayOptions = {
   /** Ordered RPC URLs: index 0 is the primary node; subsequent entries are fallbacks. Optional when customRpc or publicEndpoints is given. */
   endpoints?: readonly string[];
@@ -104,7 +118,8 @@ const BUSY_RE = /rate.?limit|too many requests|unavailable|over capacity|compute
 
 const QUANTITY_RE = /^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/u;
 const HASH_RE = /^0x[0-9a-fA-F]{64}$/u;
-const BLOCK_TAGS = new Set(["latest", "pending", "safe", "finalized", "earliest"]);
+/** Blocks this far below the highest head seen are treated as settled: their hash must not change. */
+const REORG_DEPTH = 64n;
 
 function parseQuantity(raw: unknown): bigint | null {
   if (typeof raw !== "string" || !QUANTITY_RE.test(raw)) return null;
@@ -119,6 +134,19 @@ function dedupe(urls: readonly string[]): string[] {
 
 function isExecutionRevert(code: number | undefined, message: string): boolean {
   return code === 3 || /revert/i.test(message);
+}
+
+/** Method not found, resource not found, resource unavailable, method not supported (JSON-RPC 2.0, EIP-1474). */
+const NODE_SIDE_CODES = new Set([-32601, -32001, -32002, -32004]);
+/** A block or state this node does not hold: it is behind the head, or pruned. Usually sent as -32000. */
+const MISSING_DATA_RE =
+  /header not found|unknown block|block not found|missing trie node|state .*(?:not |un)available|pruned/i;
+
+function isNodeSideError(code: number, message: string, data: unknown): boolean {
+  if (isExecutionRevert(code, message)) return false;
+  // Some nodes wrap a revert in -32603 and leave only the revert data to tell it apart.
+  if (code === -32603) return !(typeof data === "string" && /^0x[0-9a-f]{8,}$/i.test(data));
+  return NODE_SIDE_CODES.has(code) || MISSING_DATA_RE.test(message);
 }
 
 function isQuotaOrRateLimitRpcError(code: number | undefined, message: string): boolean {
@@ -289,6 +317,7 @@ export class RpcGateway {
           this.evict(url, EXHAUSTED_RE.test(msg) && !BUSY_RE.test(msg) ? this.spentRestMs : this.restMs, method);
           throw new Error(`RPC ${code}: ${msg}`);
         }
+        if (isNodeSideError(code, msg, body.error.data)) throw new NodeSideRpcError(code, msg);
         if (method !== "eth_getLogs") {
           throw new JsonRpcExecutionError(code, msg, body.error.data);
         }
@@ -300,7 +329,7 @@ export class RpcGateway {
       }
       return body.result;
     } catch (err) {
-      if (err instanceof JsonRpcExecutionError || err instanceof ChainIdMismatchError) throw err;
+      if (err instanceof JsonRpcExecutionError || err instanceof NodeSideRpcError || err instanceof ChainIdMismatchError) throw err;
       if (!parentSignal?.aborted) this.evict(url, this.restMs, method);
       throw err;
     } finally {
@@ -374,12 +403,12 @@ export class RpcGateway {
         if (QUANTITY_RE.test(tag) && num !== null && num !== BigInt(tag)) {
           this.inconsistent(url, method, `asked for block ${BigInt(tag)} but got block ${num}`);
         }
-        if (BLOCK_TAGS.has(tag) && tag !== "earliest" && tag !== "pending" && num !== null) this.noteHead(url, method, num);
+        if (tag === "latest" && num !== null) this.noteHead(url, method, num);
       }
       if (method === "eth_getBlockByHash" && typeof tag === "string" && tag.toLowerCase() !== (block.hash as string).toLowerCase()) {
         this.inconsistent(url, method, "returned block hash differs from the requested hash");
       }
-      if (num !== null) {
+      if (num !== null && this.bestHead !== null && num + REORG_DEPTH <= this.bestHead) {
         const key = num.toString();
         const seen = this.blockHashes.get(key);
         const hash = (block.hash as string).toLowerCase();

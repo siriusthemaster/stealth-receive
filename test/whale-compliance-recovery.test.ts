@@ -48,6 +48,37 @@ describe("whale view-key compliance export", () => {
     assert.equal(b1.receipts[0]?.blockNumber, 24_000_050);
   });
 
+  it("gives one root for several receipts of one transaction and address, in any order", () => {
+    const eth = SAMPLE_RECEIPTS[0]!;
+    const usdc: StealthReceipt = { ...eth, assetSymbol: "USDC", tokenAddress: "0x" + "a0".repeat(20) };
+    assert.equal(computeReceiptsRoot([eth, usdc]), computeReceiptsRoot([usdc, eth]));
+    assert.deepEqual(
+      buildComplianceBundle(VIEW_PUB, [eth, usdc], "t"),
+      buildComplianceBundle(VIEW_PUB, [usdc, eth], "t")
+    );
+  });
+
+  it("gives the same root when the runtime locale is Danish", () => {
+    const a: StealthReceipt = { ...SAMPLE_RECEIPTS[0]!, txHash: "0x" + "aa".repeat(32) };
+    const b: StealthReceipt = { ...SAMPLE_RECEIPTS[0]!, txHash: "0x" + "bb".repeat(32) };
+    const expected = computeReceiptsRoot([a, b]);
+    const original = String.prototype.localeCompare;
+    const danish = new Intl.Collator("da");
+    assert.ok(danish.compare("aa", "bb") > 0, "needs ICU data for Danish");
+    String.prototype.localeCompare = function (that: string) {
+      return danish.compare(String(this), that);
+    };
+    try {
+      assert.equal(computeReceiptsRoot([a, b]), expected);
+    } finally {
+      String.prototype.localeCompare = original;
+    }
+  });
+
+  it("keeps the root of receipts from different transactions (pinned before the sort change)", () => {
+    assert.equal(computeReceiptsRoot(SAMPLE_RECEIPTS), "0x540f66fcab0ea968598c66416b530441b5a6ea0248035b1529e377015d399d87");
+  });
+
   it("prevents delimiter collision in receipt leaves", () => {
     const rA: StealthReceipt = { ...SAMPLE_RECEIPTS[0]!, assetSymbol: "A|B", amountWei: "1" };
     const rB: StealthReceipt = { ...SAMPLE_RECEIPTS[0]!, assetSymbol: "A", amountWei: "B|1" };
@@ -115,6 +146,85 @@ describe("dual-finish monotonic tracker", () => {
     );
     assert.equal(afterFallback.stage, "SUBMITTED_OWN_WALLET");
     assert.equal(afterFallback.txHash, "0x" + "dd".repeat(32));
+  });
+
+  function signedTracker(): DualFinishTracker {
+    const tracker = new DualFinishTracker(memStorage());
+    tracker.registerSeen("p", "0x4444444444444444444444444444444444444444", "4000");
+    tracker.advance("p", "SIGNED", "Signed");
+    return tracker;
+  }
+  const HASH = "0x" + "ab".repeat(32);
+
+  it("sends one relay call when submit is called twice at once", async () => {
+    const tracker = signedTracker();
+    let calls = 0;
+    const relay = async () => {
+      calls++;
+      return { ok: true as const, txHash: HASH };
+    };
+    const [a, b] = await Promise.all([
+      tracker.submitViaRelayerOrFallback("p", relay),
+      tracker.submitViaRelayerOrFallback("p", relay),
+    ]);
+    assert.equal(calls, 1);
+    assert.deepEqual(a, b);
+    assert.equal(a.txHash, HASH);
+  });
+
+  for (const stage of ["SUBMITTED_RELAYER", "SUBMITTED_OWN_WALLET", "CONFIRMED"] as const) {
+    it(`does not submit a ${stage} payment again`, async () => {
+      const tracker = signedTracker();
+      const before = tracker.advance("p", stage, "x", HASH);
+      const never = async (): Promise<never> => assert.fail("must not submit");
+      assert.deepEqual(await tracker.submitViaRelayerOrFallback("p", never, never), before);
+    });
+  }
+
+  it("does not use the own wallet when the payment confirmed during a failed relay call", async () => {
+    const tracker = signedTracker();
+    const res = await tracker.submitViaRelayerOrFallback(
+      "p",
+      async () => {
+        tracker.advance("p", "CONFIRMED", "Seen on chain", HASH);
+        return { ok: false, reason: "timeout" };
+      },
+      async () => assert.fail("must not submit")
+    );
+    assert.equal(res.stage, "CONFIRMED");
+  });
+
+  it("returns the confirmed payment when it confirmed before the submit call returned", async () => {
+    const viaRelay = signedTracker();
+    const relayed = await viaRelay.submitViaRelayerOrFallback("p", async () => {
+      viaRelay.advance("p", "CONFIRMED", "Seen on chain", HASH);
+      return { ok: true, txHash: HASH };
+    });
+    assert.equal(relayed.stage, "CONFIRMED");
+
+    const viaWallet = signedTracker();
+    const direct = await viaWallet.submitViaRelayerOrFallback(
+      "p",
+      async () => ({ ok: false, reason: "503" }),
+      async () => {
+        viaWallet.advance("p", "CONFIRMED", "Seen on chain", HASH);
+        return { txHash: HASH };
+      }
+    );
+    assert.equal(direct.stage, "CONFIRMED");
+  });
+
+  it("can submit again after a relay call that failed or threw", async () => {
+    const tracker = signedTracker();
+    await tracker.submitViaRelayerOrFallback("p", async () => ({ ok: false, reason: "503" }));
+    await assert.rejects(
+      tracker.submitViaRelayerOrFallback("p", async () => {
+        throw new Error("network");
+      }),
+      /network/
+    );
+    const res = await tracker.submitViaRelayerOrFallback("p", async () => ({ ok: true, txHash: HASH }));
+    assert.equal(res.stage, "SUBMITTED_RELAYER");
   });
 
   it("survives strict privacy browsers where storage throws", () => {

@@ -29,8 +29,11 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/poisoning.test.ts` | Address poisoning | Known lookalike/poisoning heuristics |
 | `test/anon-credits.test.ts` | Experimental anon credits | Blinded RPC credit accounting and bounds |
 | `test/rpc-gateway.test.ts` | RPC gateway failover | Primary node, fast-evict on stalled/429/-32005, hedged racing fallback, strict chainId validation |
+| `test/rpc-gateway-finality-reorg.test.ts` | RPC gateway finality and reorgs | `safe` and `finalized` blocks and reorgs near the tip do not evict healthy nodes; stale `latest` and changed deep blocks are still rejected |
 | `test/rpc-failover-race.test.ts` | RPC race and failover | Sequential stuck-node racing, busy/rate-limited/exhausted skip, custom RPC leads while public RPCs rotate, chainId and block consistency rejection |
+| `test/rpc-gateway-node-errors.test.ts` | RPC gateway node-side errors | Unsupported method, internal error and missing block or state go to the next node; reverts and call errors stay final |
 | `test/safe-storage.test.ts` | Privacy-browser storage guards | `try/catch` wrappers for `localStorage`, `indexedDB`, and `KitStorage` with in-memory fallback |
+| `test/safe-storage-regression.test.ts` | Storage guards after a failure | Saved values stay readable after a failed write, no writes after the first failure, IndexedDB commit aborts |
 | `test/verify-pins.test.ts` | Pin integrity | Runs `scripts/verify-pins.mjs` and checks `OVERVIEW.md` coverage |
 | `test/offline-recovery-code-hash.test.ts` | Offline recovery code hash | Pinned SHA-256 of the single-file HTML, CSP script hash, tamper rejection, zero outbound calls |
 | `test/audit-med05-med06.test.ts` | Audit hardening (MED-05/06) | Strict pay-link chain validation, Scheme 1 scalar reduction/zero-key guard, PR #494 zero-outbound derivation invariant |
@@ -66,6 +69,7 @@ Saved pin verification log: [`docs/pins-check.log`](docs/pins-check.log).
 | `test/pq/verifier-160.test.ts` | 160-bit PQ defaults | SLH-DSA-SHA2-192s default local verifier checks |
 | `test/pq/verifier-pin.test.ts` | Verifier pinning | Address + codehash + parameter-set pin enforcement |
 | `test/pq/verifier.test.ts` | PQ verifier abstraction | ML-DSA-44 and SLH-DSA-SHA2-128s local verification |
+| `test/pq/wallet-kit-chain-scope.test.ts` | Wallet kit | Failed or empty `eth_chainId` reads throw, and a network switch during `sync()` stores nothing from the other chain |
 | `test/pq/wallet-kit.test.ts` | Wallet kit | High-level wallet sync, storage, and sweep preparation |
 | `test/pq/zack-security.test.ts` | Security regressions | Explicit sweep destination, null `eth_getLogs` rejection, wallet-kit cursor bound to chain and schemes |
 | `test/pq/zero-stealth-key.test.ts` | Zero stealth key guard | Refuses stealth_sk = 0 in key derivation as with point at infinity |

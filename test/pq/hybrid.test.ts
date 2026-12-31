@@ -108,7 +108,7 @@ function chain() {
         case 'eth_estimateGas':
           return '0x5208';
         default:
-          throw new Error(`unexpected ${method}`);
+          throw Object.assign(new Error(`unexpected ${method}`), { code: -32601 });
       }
     },
   };
