@@ -10,6 +10,9 @@
  *    candidate only; candidates join one at a time, and the first trusted answer wins.
  *  - Busy / rate-limited nodes rest for restMs; nodes out of quota (exhausted) rest longer
  *    (spentRestMs); wrong-chain nodes rest for wrongChainRestMs and are never retried while resting.
+ *  - A node that cannot serve a request itself (method not supported, internal error, block or state
+ *    it does not hold) is passed over for that request but not rested. A revert, or any other error
+ *    about the call, is the chain's answer: it is thrown at once and no other node is asked.
  *  - A node that was still silent when a later node answered rests briefly (slowRestMs).
  *  - Answers are trusted only after the endpoint's chainId matched and the answer is consistent
  *    with the chain: block quantities are canonical hex, a block returned for a numbered request
@@ -64,6 +67,14 @@ class JsonRpcExecutionError extends Error {
   ) {
     super(message);
     this.name = "JsonRpcExecutionError";
+  }
+}
+
+/** The node could not serve this request, which says nothing about the call: ask the next node. */
+class NodeSideRpcError extends Error {
+  constructor(code: number, message: string) {
+    super(`RPC ${code}: ${message}`);
+    this.name = "NodeSideRpcError";
   }
 }
 
@@ -123,6 +134,19 @@ function dedupe(urls: readonly string[]): string[] {
 
 function isExecutionRevert(code: number | undefined, message: string): boolean {
   return code === 3 || /revert/i.test(message);
+}
+
+/** Method not found, resource not found, resource unavailable, method not supported (JSON-RPC 2.0, EIP-1474). */
+const NODE_SIDE_CODES = new Set([-32601, -32001, -32002, -32004]);
+/** A block or state this node does not hold: it is behind the head, or pruned. Usually sent as -32000. */
+const MISSING_DATA_RE =
+  /header not found|unknown block|block not found|missing trie node|state .*(?:not |un)available|pruned/i;
+
+function isNodeSideError(code: number, message: string, data: unknown): boolean {
+  if (isExecutionRevert(code, message)) return false;
+  // Some nodes wrap a revert in -32603 and leave only the revert data to tell it apart.
+  if (code === -32603) return !(typeof data === "string" && /^0x[0-9a-f]{8,}$/i.test(data));
+  return NODE_SIDE_CODES.has(code) || MISSING_DATA_RE.test(message);
 }
 
 function isQuotaOrRateLimitRpcError(code: number | undefined, message: string): boolean {
@@ -293,6 +317,7 @@ export class RpcGateway {
           this.evict(url, EXHAUSTED_RE.test(msg) && !BUSY_RE.test(msg) ? this.spentRestMs : this.restMs, method);
           throw new Error(`RPC ${code}: ${msg}`);
         }
+        if (isNodeSideError(code, msg, body.error.data)) throw new NodeSideRpcError(code, msg);
         if (method !== "eth_getLogs") {
           throw new JsonRpcExecutionError(code, msg, body.error.data);
         }
@@ -304,7 +329,7 @@ export class RpcGateway {
       }
       return body.result;
     } catch (err) {
-      if (err instanceof JsonRpcExecutionError || err instanceof ChainIdMismatchError) throw err;
+      if (err instanceof JsonRpcExecutionError || err instanceof NodeSideRpcError || err instanceof ChainIdMismatchError) throw err;
       if (!parentSignal?.aborted) this.evict(url, this.restMs, method);
       throw err;
     } finally {
