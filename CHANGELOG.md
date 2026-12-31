@@ -22,6 +22,11 @@ Added
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
 
+Fixed (RPC errors)
+
+* `httpRpc` dropped the JSON-RPC `code` and `data`, and on HTTP 4xx or 5xx the node's message as well. `scanPayLink` over an RPC URL or the default RPC then threw `PayLinkScanError` where it should have backed off (code -32005 without a "rate limit" message) or halved the page (a range refusal sent with HTTP 400). Errors now carry `status`, `code` and `data`, and the message includes the node's text.
+* `getCodeFromProvider` turned a `null` or malformed `eth_getCode` answer into `0x`, so `checkRecipientPoisoning` and the wallet kit's `prepareSweep` reported an unread recipient as having no delegate. It now throws.
+
 Fixed (pay links)
 
 * `payLinkChain` looked names up with `in` and a plain index, so `constructor` and `__proto__` (from a link's `c=`, in any case) returned `Object` or `Object.prototype` as the chain instead of Ethereum: `parsePayLink().chain.id` was `undefined`, `buildPayLink` wrote `c=undefined`, and `payLinkScanFilter` and `payLinkScanStart` threw a `TypeError`. Both lookups now take own names only. One test (fails on the old code).
