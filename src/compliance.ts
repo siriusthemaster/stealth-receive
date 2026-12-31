@@ -44,12 +44,20 @@ function canonicalReceiptPreimage(r: StealthReceipt): string {
   ]);
 }
 
+// Code unit order, not localeCompare: a Danish or Norwegian locale sorts "aa" after "z", so the same
+// receipts would give a different root on another machine.
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function compareReceipts(a: StealthReceipt, b: StealthReceipt): number {
   return (
     a.chainId - b.chainId ||
     a.blockNumber - b.blockNumber ||
-    a.txHash.toLowerCase().localeCompare(b.txHash.toLowerCase()) ||
-    a.stealthAddress.toLowerCase().localeCompare(b.stealthAddress.toLowerCase())
+    compareStrings(a.txHash.toLowerCase(), b.txHash.toLowerCase()) ||
+    compareStrings(a.stealthAddress.toLowerCase(), b.stealthAddress.toLowerCase()) ||
+    // One transaction can pay several assets to one stealth address: order those by the full leaf.
+    compareStrings(canonicalReceiptPreimage(a), canonicalReceiptPreimage(b))
   );
 }
 
