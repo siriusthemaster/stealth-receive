@@ -281,6 +281,61 @@ describe('wallet kit: one-day ERC-8441 receive integration', () => {
     expect(BigInt(toFresh.tx.value) + 204_600n * BigInt(toFresh.tx.maxFeePerGas)).toBe(10n ** 16n);
   });
 
+  it('prepareSweep leaves room for the L1 data fee and the operator fee on Base, which the node charges on top of gas', async () => {
+    const L1_FEE = 40_000_000_000n;
+    const OPERATOR_FEE = 7_000n;
+    const abiWord = (v: bigint): string => `0x${v.toString(16).padStart(64, '0')}`;
+    const setup = async (chainId: number, amountWei: bigint, answer: (data: string) => unknown) => {
+      const c = chain();
+      c.pay(ours.metaAddress, amountWei, 10_100);
+      const oracleCalls: { to: string; data: string }[] = [];
+      const provider = {
+        request: async (r: { method: string; params?: unknown[] }) => {
+          if (r.method !== 'eth_call') return c.provider.request(r);
+          const call = r.params![0] as { to: string; data: string };
+          oracleCalls.push(call);
+          return answer(call.data);
+        },
+      };
+      const kit = createStealthWalletKit({ provider, storage: memoryStorage(), account: ACCOUNT, chainId, startBlock: 10_000 });
+      kit.unlock(SIG);
+      const [found] = (await kit.sync()).newPayments;
+      return { sweep: () => kit.prepareSweep(found!, { to: FRESH }), oracleCalls };
+    };
+    const fees = (data: string): string => {
+      if (data.startsWith('0xf1c7a58b')) return abiWord(L1_FEE); // getL1FeeUpperBound(uint256)
+      if (data.startsWith('0x275aedd2')) return abiWord(OPERATOR_FEE); // getOperatorFee(uint256)
+      throw new Error(`unexpected eth_call ${data}`);
+    };
+    const balance = 10n ** 16n;
+
+    const base = await setup(8453, balance, fees);
+    const { tx } = await base.sweep();
+    const execution = BigInt(tx.gas) * BigInt(tx.maxFeePerGas);
+    // The op-geth balance check (buyGas): value + gas * maxFeePerGas + L1 cost + operator cost <= balance.
+    expect(BigInt(tx.value) + execution + L1_FEE + OPERATOR_FEE).toBeLessThanOrEqual(balance);
+    // Twice the L1 fee, as for the gas price: it can rise before the transaction is sent. No more than that stays behind.
+    expect(BigInt(tx.value)).toBe(balance - execution - 2n * L1_FEE - OPERATOR_FEE);
+    expect(new Set(base.oracleCalls.map((x) => x.to))).toEqual(new Set(['0x420000000000000000000000000000000000000F']));
+    expect(base.oracleCalls.map((x) => x.data)).toContain(`0x275aedd2${abiWord(BigInt(tx.gas)).slice(2)}`);
+
+    // Covers the gas, but not the rollup fees.
+    await expect((await setup(8453, execution + L1_FEE, fees)).sweep()).rejects.toThrow(/does not cover the fee/);
+
+    // A fee that could not be read is an error, never a fee of 0.
+    for (const bad of ['0x', '', null, [], '0x0']) {
+      await expect((await setup(8453, balance, () => bad)).sweep(), JSON.stringify(bad)).rejects.toThrow(/rollup fee/);
+    }
+
+    // Ethereum and Arbitrum have no such fee next to eth_estimateGas: nothing is asked and nothing stays behind.
+    for (const chainId of [1, 42161]) {
+      const other = await setup(chainId, balance, fees);
+      const r = (await other.sweep()).tx;
+      expect(BigInt(r.value) + BigInt(r.gas) * BigInt(r.maxFeePerGas)).toBe(balance);
+      expect(other.oracleCalls).toEqual([]);
+    }
+  });
+
   it('prepareSweep warns about a poisoned EIP-7702 destination', async () => {
     const c = chain();
     c.pay(ours.metaAddress, 10n ** 16n, 10_100);
