@@ -22,6 +22,10 @@ Added
 * The new schemes have no placeholder scheme byte in `defaultPrecompileCalldata` (it throws for them). A precompile config without `encode` falls back to the local check with `unsupported-scheme`.
 * Tests: `test/pq/verifier-160.test.ts` (6 tests: defaults, ML-DSA-65 and SLH-DSA-SHA2-192s verify and reject, opt-in, precompile refusal with no RPC call, encode requirement). The existing ML-DSA-44 verifier and pin tests now run with the opt-in.
 
+Fixed (wallet kit, sweep on Base)
+
+* `prepareSweep` sent `balance - gas * maxFeePerGas`. On OP Stack chains the node also requires the L1 data fee and the operator fee in the balance, so it refuses such a sweep on Base with "insufficient funds". On Base, OP Mainnet and their Sepolia testnets the kit now reads both from the `GasPriceOracle` predeploy (`getL1FeeUpperBound`, `getOperatorFee`; two `eth_call`) and leaves twice the L1 fee plus the operator fee. What the chain does not charge stays at the one-time address. A fee that cannot be read throws `StealthError` (`invalid-abi`). Other chains are unchanged. One test (fails on the old code).
+
 Fixed (unusable RPC answers read as empty)
 
 * `readRegistryEntry` (`/pq`) returned `null` ("not registered") for any answer shorter than 64 bytes, for example the `0x` of an `eth_call` to an address without code. When only the scheme 3 read failed that way, `resolveRecipient` fell back to scheme 1 with the reason "no scheme 3 key registered" although the recipient has a scheme 3 key, and `migrateToHybrid` reported `new` without the note that a registered key gets replaced. It now throws `StealthError` (`invalid-abi`). An empty entry is 64 bytes and still gives `null`. Behaviour change: on a chain without the registry these calls throw instead of reporting an unregistered recipient. One test (fails on the old code).

@@ -2,7 +2,7 @@
  * Drop-in ERC-8441 scheme 3 receive for a wallet: the one-day integration.
  *
  * The wallet keeps every signature. This module only reads the chain (eth_chainId, eth_blockNumber,
- * eth_getLogs, eth_getBalance, eth_getCode, eth_estimateGas, eth_gasPrice) and returns unsigned transactions.
+ * eth_getLogs, eth_getBalance, eth_getCode, eth_estimateGas, eth_gasPrice, eth_call) and returns unsigned transactions.
  *
  *   const kit = createStealthWalletKit({ provider, storage, account, startBlock });
  *   const sig = await wallet.signMessage(kit.keyRequest().message);   // the user signs once
@@ -18,6 +18,7 @@ import { checkRecipientPoisoning, getCodeFromProvider, type Eip1193Like, type Po
 import { MAX_GETLOGS_BLOCKS, MIN_SAVED_PAGE, defaultRereadBlocks } from '../paylinkscan.js';
 import { isRangeTooLargeError } from '../scanpaylink.js';
 import { guardStorage } from '../safeStorage.js';
+import { pad32, selector } from '../hex.js';
 import type { Rpc } from '../commitments.js';
 import { REGISTRY, SCHEME_ID } from './constants.js';
 import { encodeRegisterKeys } from './contracts.js';
@@ -182,6 +183,16 @@ export type StealthWalletKit = {
 /** Pages per sync for blocks read before. Without a limit, a node that allows 10 blocks per request gets 90 of them on Base. */
 const REREAD_PAGES = 20;
 
+/**
+ * OP Stack chains (OP Mainnet, Base, and their Sepolia testnets). A transaction there also pays an L1 data fee and an
+ * operator fee, outside its gas: the node refuses it unless the balance covers value + gas * maxFeePerGas + both.
+ * Arbitrum chains charge the L1 part as gas, so eth_estimateGas already has it.
+ */
+const OP_STACK_CHAINS = new Set(['10', '8453', '84532', '11155420']);
+const GAS_PRICE_ORACLE = '0x420000000000000000000000000000000000000F';
+/** At least the unsigned size in bytes of a type 2 transfer without calldata. The oracle adds the signature. */
+const SWEEP_TX_BYTES = 128n;
+
 /** The provider does not implement the method: JSON-RPC -32601, EIP-1193 4200, or the usual texts. Looks into wrapped errors. */
 function isMethodMissingError(e: unknown): boolean {
   let at = e as { code?: unknown; message?: unknown; cause?: unknown; error?: unknown } | null | undefined;
@@ -242,6 +253,18 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
   if (schemes.length === 0 || schemes.some((x) => x !== 1 && x !== 3)) throw new StealthError('invalid-suite', 'schemes must be 1, 3 or both');
 
   const rpc = (method: string, params: unknown[] = []): Promise<unknown> => provider.request({ method, params });
+  /** What an OP Stack chain charges a sweep next to its gas, 0 on other chains. Twice the L1 fee, which can rise before the sweep is sent. */
+  const rollupFee = async (gas: bigint): Promise<bigint> => {
+    if (!OP_STACK_CHAINS.has(await resolveChainId())) return 0n;
+    const ask = async (signature: string, arg: bigint): Promise<bigint> => {
+      const answer = await rpc('eth_call', [{ to: GAS_PRICE_ORACLE, data: selector(signature) + pad32(arg.toString(16)) }, 'latest']);
+      if (typeof answer !== 'string' || !/^0x[0-9a-f]{64}$/i.test(answer)) throw new StealthError('invalid-abi', `the rollup fee could not be read: ${signature} returned no amount`);
+
+      return BigInt(answer);
+    };
+
+    return 2n * (await ask('getL1FeeUpperBound(uint256)', SWEEP_TX_BYTES)) + (await ask('getOperatorFee(uint256)', gas));
+  };
   const live = (): Receiver => {
     if (receiver === null || receiver.closed) throw new StealthError('invalid-key', 'wallet kit is locked: call unlock(signature) first');
 
@@ -417,9 +440,10 @@ export function createStealthWalletKit(opts: StealthWalletKitOptions): StealthWa
       const tip = o.maxPriorityFeePerGas ?? (gasPrice / 10n > 0n ? gasPrice / 10n : 1n);
       // Never assume 21000: after Glamsterdam a first payment to a fresh address costs far more.
       const gas = BigInt(String(await rpc('eth_estimateGas', [{ from, to, value: '0x1' }])));
-      const value = balance - gas * maxFee;
+      const fee = gas * maxFee + (await rollupFee(gas));
+      const value = balance - fee;
 
-      if (value <= 0n) throw new StealthError('invalid-length', `balance ${balance} does not cover the fee ${gas * maxFee}`);
+      if (value <= 0n) throw new StealthError('invalid-length', `balance ${balance} does not cover the fee ${fee}`);
 
       return {
         privateKey: match.stealthPrivateKey,
